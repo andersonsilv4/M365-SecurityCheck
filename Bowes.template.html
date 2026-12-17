@@ -40,7 +40,7 @@ footer{margin-top:32px}summary{cursor:pointer;color:var(--blue)}#tools{margin:18
 const $=s=>document.querySelector(s), d=JSON.parse($('#data').textContent), view=$('#view');
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const time=v=>String(v).replace('T',' ').replace(/Z$/,' UTC');
-const provider=d.provider==='MaxMind'?'MaxMind':'DB-IP',db='Public location ('+provider+')',shared='Staff accounts on IP';
+const provider=d.provider==='IP2Location'?'IP2Location.io':d.provider==='MaxMind'?'MaxMind':'DB-IP',db='Public location ('+(provider==='IP2Location.io'?'IP2Location':provider)+')',shared='Staff accounts on IP';
 const staff=d.events.filter(e=>!e.Admin), admins=d.events.filter(e=>e.Admin);
 const urgent=staff.filter(e=>e.Priority===1), review=staff.filter(e=>e.Priority===2);
 const accounts=new Map(), networks=new Map();
@@ -65,12 +65,16 @@ function lookup(e){
  const note=e['External IP lookup (manual)'];
  const url=/^[0-9a-f:.]+$/i.test(e.IP||'')?'https://whatismyipaddress.com/ip/'+encodeURIComponent(e.IP):'';
  return '<p>Microsoft 365 · '+esc(e.Location)+'</p><p>'+provider+' · '+esc(e[db])+'</p>'+
+ (e.ProxySignal?'<p>IP2Location.io · '+esc(e.ProxySignal)+'</p>':'')+
  (note&&note!=='Not recorded'?'<p>Local note · '+esc(note)+'</p>':'')+
  (url?'<a href="'+url+'" target="_blank" rel="noopener noreferrer">Check IP on WhatIsMyIPAddress ↗</a>':'');
 }
 let page=0,person='',prior=0;
 $('#period').textContent=(d.organization?d.organization+' · ':'')+time(d.start)+'  →  '+time(d.end);
 $('#status').textContent=d.status;
+if(provider==='IP2Location.io'){
+ const credit=$('footer a');credit.href='https://www.ip2location.io/';credit.textContent='IP Geolocation by IP2Location.io';
+}
 if(provider==='MaxMind')$('footer a').replaceWith('This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com.');
 if(d.geo.Skipped||d.geo.Unavailable)$('#warning').innerHTML='<div class="notice">'+provider+' estimates unavailable for '+(d.geo.Skipped+d.geo.Unavailable)+' IPs. Microsoft locations are still shown. See Data quality.</div>';
 if(d.missing)$('#warning').innerHTML+='<div class="notice">Incomplete evidence · '+esc(d.missing)+'. Check permissions and retry before drawing conclusions.</div>';

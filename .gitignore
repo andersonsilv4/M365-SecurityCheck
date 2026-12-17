@@ -6,3 +6,4 @@ GNR-SecurityCheck.ps1
 geo.quota.local.json.lock
 *-Report.html
 geo.maxmind.quota.local.json.lock
+geo.ip2location.quota.local.json.lock

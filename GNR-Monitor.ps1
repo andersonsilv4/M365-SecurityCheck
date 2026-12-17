@@ -11,7 +11,7 @@ param(
  [switch]$FullExchange,
  [switch]$OfflineAsn,
  [switch]$OfflineGeo,
- [ValidateSet('DB-IP','MaxMind')][string]$GeoProvider='DB-IP',
+ [ValidateSet('IP2Location','DB-IP','MaxMind')][string]$GeoProvider='IP2Location',
  [ValidateRange(0,10000)][int]$GeoLimit=500,
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
@@ -541,10 +541,13 @@ function ReserveGeoRequest {
   return $false
  }finally{if($lock){$lock.Dispose()}}
 }
+# Normalize casing for the matching HTML column and separate provider caches.
+$GeoProvider=switch($GeoProvider){'IP2Location'{'IP2Location'} 'MaxMind'{'MaxMind'} default{'DB-IP'}}
+if($GeoProvider -eq 'IP2Location' -and !$PSBoundParameters.ContainsKey('GeoLimit')){$GeoLimit=1000}
 $geoCache=@{}
 $geoState=@{Paused=$false;Today=$null;DailyLimit=$GeoLimit;Calls=0;Reused=0;Skipped=0;Unavailable=0}
 $diskCache=@{}
-$geoPrefix=if($GeoProvider -eq 'MaxMind'){'geo.maxmind'}else{'geo'}
+$geoPrefix=if($GeoProvider -eq 'IP2Location'){'geo.ip2location'}elseif($GeoProvider -eq 'MaxMind'){'geo.maxmind'}else{'geo'}
 $cachePath=Join-Path $PSScriptRoot "$geoPrefix.local.json"
 $geoAuth=@{}
 if(!$OfflineGeo -and $GeoProvider -eq 'MaxMind'){
@@ -594,7 +597,21 @@ function PublicLocation([string]$address){
  try{
   $parts=@()
   $radius=$null
-  if($GeoProvider -eq 'MaxMind'){
+  $networkName=$null
+  $networkId=$null
+  $proxy=$null
+  if($GeoProvider -eq 'IP2Location'){
+   $uri='https://api.ip2location.io/?ip='+[uri]::EscapeDataString($key)
+   $result=Invoke-RestMethod -Uri $uri -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+   if($result.error){
+    if($result.error.error_message -match 'quota|limit|credit'){$geoState.Paused=$true}
+   }elseif($result.ip -and $ip.Equals([ipaddress]$result.ip)){
+    $parts=@($result.city_name,$result.region_name,$result.country_code)
+    if([string]$result.asn -match '^[1-9][0-9]{0,9}$'){$networkId=[string]$result.asn}
+    if($result.as -is [string] -and $result.as -ne '-' -and $result.as.Length -le 160){$networkName=$result.as}
+    if($result.is_proxy -is [bool]){$proxy=$result.is_proxy}
+   }
+  }elseif($GeoProvider -eq 'MaxMind'){
    $result=Invoke-RestMethod @geoAuth -Uri "https://geolite.info/geoip/v2.1/city/$key" -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
    if($result.traits.ip_address -and $ip.Equals([ipaddress]$result.traits.ip_address)){
     $region=if($result.subdivisions){$result.subdivisions[-1].names.en}
@@ -608,11 +625,11 @@ function PublicLocation([string]$address){
     $parts=@($result.city,$result.stateProv,$result.countryCode)
    }
   }
-  $valid=@($parts | Where-Object {$_ -is [string] -and $_.Trim() -and $_.Length -le 120})
+  $valid=@($parts | Where-Object {$_ -is [string] -and $_.Trim() -and $_ -ne '-' -and $_.Length -le 120})
   if($valid.Count){
    $geoCache[$key]=$valid -join ', '
    if($radius){$geoCache[$key]+=" (accuracy radius: $radius km)"}
-   $diskCache[$key]=@{At=[datetimeoffset]::UtcNow.ToUnixTimeSeconds();Place=$geoCache[$key]}
+   $diskCache[$key]=@{At=[datetimeoffset]::UtcNow.ToUnixTimeSeconds();Place=$geoCache[$key];ASN=$networkId;Operator=$networkName;Proxy=$proxy}
   }
  }catch{
   if([int]$_.Exception.Response.StatusCode -in 401,403,429){$geoState.Paused=$true}
@@ -642,7 +659,14 @@ function AccessRows($items){
  foreach($e in $items){
   $s=$e.Source
   $asn=[string]$s.autonomousSystemNumber
-  $provider=ResolveOperator $asn
+  $info=$null
+  $address=$null
+  if($GeoProvider -eq 'IP2Location' -and [ipaddress]::TryParse([string]$e.IP,[ref]$address)){
+   if($address.IsIPv4MappedToIPv6){$address=$address.MapToIPv4()}
+   $info=$diskCache[$address.ToString()]
+   if(!$asn -or $asn -eq '0'){$asn=[string]$info.ASN}
+  }
+  $provider=if($info.Operator -and $info.ASN -eq $asn -and !$providers.ContainsKey($asn)){$info.Operator}else{ResolveOperator $asn}
   $shared=if($e.IP -and $staffIPs[$e.IP]){$staffIPs[$e.IP].Count}
   $network=if(!$asn -or $asn -eq '0'){'Unknown'}elseif($provider){"$provider (AS$asn)"}else{"AS$asn (operator unknown)"}
   $place=(@($s.location.city,$s.location.state,$s.location.countryOrRegion) | Where-Object {$_}) -join ', '
@@ -652,6 +676,7 @@ function AccessRows($items){
    Location=($place ? $place : 'Unknown')
    'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
    "Public location ($GeoProvider)"=$places[[string]$e.IP]
+   ProxySignal=$(if($info.Proxy -is [bool]){if($info.Proxy){'Proxy detected'}else{'No proxy detected'}})
    'External IP lookup (manual)'=($ipNotes[[string]$e.IP] ?? 'Not recorded')
    Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}

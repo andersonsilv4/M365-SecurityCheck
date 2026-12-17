@@ -16,7 +16,7 @@ Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSG
 
 **2. Review the past 48 hours.**
 
-By default, the script sends public sign-in IP addresses to DB-IP for location estimates. Check the client's privacy policy before running it. To skip external IP and network lookups, add `-OfflineGeo -OfflineAsn`.
+By default, the script sends public sign-in IP addresses to IP2Location.io for location estimates. Check the client's privacy policy before running it. To skip external IP and network lookups, add `-OfflineGeo -OfflineAsn`.
 
 ```powershell
 ./GNR-Monitor.ps1 -Hours 48
@@ -56,14 +56,14 @@ A flagged sign-in is a reason to investigate. A report with no alerts cannot rul
 | Mail activity | Email and mailbox events within two hours of a high-priority sign-in |
 | Directory | Changes to permissions, authentication methods and policies |
 | Administrators | Activity for the signed-in administrator and any additional admin accounts you specify |
-| Data quality | Collection results, missing sources and DB-IP usage |
+| Data quality | Collection results, missing sources and geolocation usage |
 
 Use the search box and filters to narrow the results. Select **Print / PDF** to print the current section or save it as a PDF.
 
 ### How to interpret the evidence
 
 - **New IP address.** A new IP alone does not trigger an alert. When sign-in history is available, the script checks whether both the country and device are new to the account over the previous seven days.
-- **Different cities.** Microsoft Entra ID estimates the location at sign-in. DB-IP provides a separate estimate. Mobile networks, office gateways and VPNs can make the same connection appear in different cities.
+- **Different cities.** Microsoft Entra ID estimates the location at sign-in. The selected provider supplies a separate estimate. Mobile networks, office gateways and VPNs can make the same connection appear in different cities.
 - **Repeated Office requests.** One prompt can trigger several background retries. A later successful sign-in does not confirm that an Office activation issue has been resolved.
 - **Related email activity.** A matching account and session provide stronger evidence than timing alone. Check the audit event in Microsoft Purview and use Exchange message trace to verify delivery.
 
@@ -132,9 +132,9 @@ Use JSON arrays for the first four settings. For example, set `adminAccounts` to
 <details>
 <summary>Manage external lookups and daily limits</summary>
 
-- **IP locations.** The script checks each distinct public sign-in IP address, prioritizing alerts. It reuses successful results from `geo.local.json` for 24 hours. Each uncached address requires at most one HTTPS request per run. Use `-OfflineGeo` to disable these lookups.
+- **IP locations.** The script checks each distinct public sign-in IP address, prioritizing alerts. It reuses successful results from a provider-specific cache (default: `geo.ip2location.local.json`) for 24 hours. Each uncached address requires at most one HTTPS request per run. Use `-OfflineGeo` to disable these lookups.
 - **Network operators.** The script checks local ASN labels first, then RIPEstat and IPverse for unknown networks. These requests include the ASN. Use `-OfflineAsn` to disable external ASN lookups.
-- **Daily limit.** The script allows 500 DB-IP request attempts per project folder per day by default. Use `-GeoLimit 100` to lower that limit. The local counter in `geo.quota.local.json` resets at midnight in the `Europe/Paris` time zone. Failed attempts count towards the limit.
+- **Daily limit.** The script allows 1,000 IP2Location.io request attempts (500 for DB-IP or MaxMind) per project folder per day by default. Use `-GeoLimit 100` to lower that limit. The local counter in the provider’s quota file resets at midnight in the `Europe/Paris` time zone. Failed attempts count towards the limit.
 - **Service limits.** The provider's quota may differ or be shared with other computers. The script pauses new lookups if it reaches the local limit or receives HTTP 403 or 429. It never falls back to unencrypted HTTP.
 
 External services can see the public IP address of the computer making the request. The script does not send employee names, email addresses, authentication tokens or sign-in times to these services.
@@ -151,7 +151,7 @@ Each run stores JSON evidence and `SHA256.txt` in a separate temporary folder un
 
 The overview shows a specific employee only when a review signal merits attention. Otherwise, the network card summarizes shared IPs. Open **Networks**, select an account and use **Check IP on WhatIsMyIPAddress** for a manual cross-check. Clicking the link sends that IP to the external site. The script does not scrape the site.
 
-DB-IP remains the default. To use [MaxMind GeoLite City](https://dev.maxmind.com/geoip/docs/web-services/) instead, run the following command.
+[IP2Location.io](https://www.ip2location.io/) is the default and requires no API key for the anonymous endpoint. The report shows the provider's proxy assessment when available. A negative result cannot rule out a proxy or prove a sign-in is legitimate. To use DB-IP, add `-GeoProvider DB-IP`. To use [MaxMind GeoLite City](https://dev.maxmind.com/geoip/docs/web-services/) instead, run the following command.
 
 ```powershell
 ./GNR-Monitor.ps1 -Hours 48 -GeoProvider MaxMind
