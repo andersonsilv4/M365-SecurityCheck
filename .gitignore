@@ -1,0 +1,5 @@
+*.json
+*.csv
+Report.html
+SHA256.txt
+GNR-SecurityCheck.ps1

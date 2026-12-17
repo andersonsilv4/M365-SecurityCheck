@@ -1,0 +1,70 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>GNR • Segurança Microsoft 365</title>
+<style>
+body{margin:0;background:#f1f5fa;color:#162f45;font:15px/1.5 system-ui}header,main{padding:26px 5%}header{background:#102d45;color:white}h1{margin:8px 0}b{color:#71e6ca;letter-spacing:1px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}article,.scroll,details{background:white;border-radius:10px;padding:14px;box-shadow:0 2px 5px #17334a12}strong{display:block;font-size:32px}article:first-child{border-top:4px solid #cd4651}h2{font-size:19px;margin:26px 0 8px}small{background:#dce7f2;border-radius:20px;padding:2px 10px}.scroll{overflow:auto;max-height:480px;padding:0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:10px;text-align:left;min-width:80px;max-width:340px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#234660;color:white}tr:nth-child(odd){background:#f6f9fc}details{margin:16px 0;min-width:0}summary{cursor:pointer;font-weight:bold}p{color:#445d73}@media print{.scroll{max-height:none;overflow:visible}table{font-size:8px}td,th{min-width:0;padding:2px}}
+</style><header><b>DEMONSTRAÇÃO · DADOS FICTÍCIOS</b> &nbsp; / &nbsp; GNR · MICROSOFT 365
+<h1>Investigação de acessos</h1>2026-04-29T11:00:00Z → 2026-05-01T11:00:00Z · UTC</header><main>
+<section><article><strong>1</strong>Prioridade alta</article><article><strong>1</strong>Sucessos</article><article><strong>5</strong>Falhas e desafios</article><article><strong>0</strong>Indeterminados</article><article><strong>1</strong>Eventos de envio</article><article><strong>1</strong>Regras internas</article></section>
+<p>Alta prioridade inclui sucesso após falhas, risco Entra ou indicador do incidente. Confirme dispositivo, sessão e ações com o titular. Uma falha pode ser legítima. Um requisito de MFA não comprova um novo desafio.</p>
+<h2>Cobertura das consultas <small>9</small></h2><div class="scroll"><table>
+<colgroup><col/><col/></colgroup>
+<tr><th>Fonte</th><th>Estado</th></tr>
+<tr><td>interactiveUser</td><td>OK &#183; 6</td></tr>
+<tr><td>nonInteractiveUser</td><td>OK &#183; 0</td></tr>
+<tr><td>baseline</td><td>OK &#183; 0</td></tr>
+<tr><td>Directory</td><td>OK &#183; 0</td></tr>
+<tr><td>Sends</td><td>OK &#183; 1</td></tr>
+<tr><td>Changes</td><td>OK &#183; 0</td></tr>
+<tr><td>Mailboxes</td><td>OK &#183; 1</td></tr>
+<tr><td>Domains</td><td>OK &#183; 1</td></tr>
+<tr><td>Rules</td><td>OK &#183; 3</td></tr>
+</table></div>
+<p>Totais observados dependem de licença, retenção, auditoria e atraso de ingestão. Campos em branco estão indisponíveis. Zero eventos não exclui comprometimento.</p>
+<h2>Prioridade alta <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>UTC</th><th>Conta</th><th>Resultado</th><th>Código</th><th>Motivo</th><th>IP</th><th>País</th><th>App</th><th>Tipo</th><th>CA</th><th>Requisito</th><th>Falha</th><th>ID</th></tr>
+<tr><td>2026-05-01T10:06:00Z</td><td>ana@example.org</td><td>Sucesso</td><td>0</td><td>Sucesso ap&#243;s 5 falhas na conta em 15 min</td><td>192.0.2.6</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-6</td></tr>
+</table></div>
+<h2>Atividade at&#233; 2 horas ap&#243;s acesso sinalizado <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>Conta</th><th>LoginUTC</th><th>IP</th><th>Vínculo</th><th>Ação</th><th>Resultado</th><th>UTC</th><th>Caixa</th><th>ID</th></tr>
+<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>192.0.2.6</td><td>Sess&#227;o Entra e ator</td><td>Send</td><td>Succeeded</td><td>05/01/2026 10:13:00</td><td></td><td>demo-mail</td></tr>
+</table></div>
+<p>Coincidência de conta e horário é um indício fraco. Valide o ID no Purview e a entrega no rastreamento de mensagens.</p>
+<h2>Regras externas ou com destino incerto <small>2</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/></colgroup>
+<tr><th>Scope</th><th>Mailbox</th><th>Name</th><th>Description</th></tr>
+<tr><td>Externa</td><td>ana@example.org</td><td>rule-example.net</td><td>dest example.net</td></tr>
+<tr><td>Indeterminada</td><td>ana@example.org</td><td>rule-unresolved</td><td>dest unresolved</td></tr>
+</table></div>
+<h2>Encaminhamento da caixa <small>0</small></h2><p>Nenhum registro disponível. Confira a cobertura.</p>
+<h2>Altera&#231;&#245;es no diret&#243;rio <small>0</small></h2><p>Nenhum registro disponível. Confira a cobertura.</p>
+<p>Operações de regras de caixa na auditoria · 0. Regras internas aparecem apenas na contagem.</p>
+<h2>Exchange • opera&#231;&#245;es administrativas <small>0</small></h2><p>Nenhum registro disponível. Confira a cobertura.</p>
+<details><summary>Outros sinais para revisão · 1</summary><h2>Contexto e tentativas <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>UTC</th><th>Conta</th><th>Resultado</th><th>Código</th><th>Motivo</th><th>IP</th><th>País</th><th>App</th><th>Tipo</th><th>CA</th><th>Requisito</th><th>Falha</th><th>ID</th></tr>
+<tr><td>2026-05-01T10:05:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td>5 falhas de credencial, bloqueio ou MFA em 15 min</td><td>192.0.2.5</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-5</td></tr>
+</table></div></details>
+<details><summary>Envios por ator</summary><h2>Opera&#231;&#245;es auditadas <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/></colgroup>
+<tr><th>Count</th><th>Name</th></tr>
+<tr><td>1</td><td>ana@example.org, Send, Succeeded</td></tr>
+</table></div></details>
+<details><summary>Office • diagnóstico operacional</summary><p>5 falhas ou desafios em 15 min. Dispositivos sem ID podem se misturar. O aplicativo compartilhado não identifica o Word. Sucesso posterior não comprova resolução.</p><h2>Repeti&#231;&#245;es <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>Conta</th><th>App</th><th>Recurso</th><th>Dispositivo</th><th>Tipo</th><th>Pico</th><th>UTC</th><th>Códigos</th><th>SucessoUTC</th><th>CA</th><th>Requisito</th></tr>
+<tr><td>ana@example.org</td><td>Microsoft Office</td><td></td><td></td><td>interactiveUser</td><td>5</td><td>2026-05-01T10:05:00Z</td><td>50126, 50126, 50126, 50126, 50126</td><td>2026-05-01T10:06:00Z</td><td>success</td><td></td></tr>
+</table></div></details>
+<details><summary>Todos os acessos · 6</summary><h2>Linha do tempo <small>6</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>UTC</th><th>Conta</th><th>Resultado</th><th>Código</th><th>Motivo</th><th>IP</th><th>País</th><th>App</th><th>Tipo</th><th>CA</th><th>Requisito</th><th>Falha</th><th>ID</th></tr>
+<tr><td>2026-05-01T10:01:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td></td><td>192.0.2.1</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-1</td></tr>
+<tr><td>2026-05-01T10:02:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td></td><td>192.0.2.2</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-2</td></tr>
+<tr><td>2026-05-01T10:03:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td></td><td>192.0.2.3</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-3</td></tr>
+<tr><td>2026-05-01T10:04:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td></td><td>192.0.2.4</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-4</td></tr>
+<tr><td>2026-05-01T10:05:00Z</td><td>ana@example.org</td><td>Sem sucesso</td><td>50126</td><td>5 falhas de credencial, bloqueio ou MFA em 15 min</td><td>192.0.2.5</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-5</td></tr>
+<tr><td>2026-05-01T10:06:00Z</td><td>ana@example.org</td><td>Sucesso</td><td>0</td><td>Sucesso ap&#243;s 5 falhas na conta em 15 min</td><td>192.0.2.6</td><td></td><td>Microsoft Office</td><td>interactiveUser</td><td>success</td><td></td><td></td><td>demo-6</td></tr>
+</table></div></details>
+</main></html>
