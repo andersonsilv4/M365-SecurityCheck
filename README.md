@@ -26,7 +26,16 @@ By default, the script sends public sign-in IP addresses to DB-IP for location e
 
 The script detects the tenant and account automatically. On the first run, it saves both in `monitor.local.json` and checks them on future runs. Use a separate project folder for each client.
 
-**4. Open `Report.html`** at the path shown in the terminal. The report works offline in a browser with JavaScript enabled. Select an employee's account to see their timeline. All times are in UTC.
+**4. Open `{Tenant}-Report.html`** at the path shown in the terminal.
+
+| Platform | Default report folder |
+| --- | --- |
+| Windows | `C:\BowesIT\M365-SecurityCheck\` |
+| macOS and Linux | `~/BowesIT/M365-SecurityCheck/` |
+
+The script uses the Microsoft Entra organization display name, for example `Contoso Canada-Report.html`. It replaces unsupported filename characters and uses the tenant ID if the name is unavailable. A successful run refreshes the same tenant's report. If another tenant has the same name, the script appends the tenant ID. A partial run keeps an existing report intact and writes the partial report to the evidence folder instead.
+
+Use `-ReportFolder` to choose a different destination. Make sure only authorized staff can access it. The report works offline in a browser with JavaScript enabled. Select an employee's account to see their timeline. All times are in UTC.
 
 ## What to check first
 
@@ -79,7 +88,7 @@ Neither mode changes mailboxes, messages or security policies.
 
 | If you need to… | Check the following |
 | --- | --- |
-| Read sign-ins and directory changes | Delegated `AuditLog.Read.All` permission and an appropriate Microsoft Entra role, such as Reports Reader |
+| Read sign-ins and directory changes | Delegated `AuditLog.Read.All` and `User.Read` permissions and an appropriate Microsoft Entra role, such as Reports Reader |
 | Search Exchange audit history in default mode | Delegated `AuditLogsQuery-Exchange.Read.All` permission and access to Microsoft Purview Audit search |
 | Run the full Exchange review | Access to `Search-UnifiedAuditLog`, `Get-Mailbox`, `Get-InboxRule`, `Get-Recipient` and `Get-AcceptedDomain` |
 
@@ -136,7 +145,7 @@ External services can see the public IP address of the computer making the reque
 
 **Treat the entire report as confidential.** The HTML file contains data from every section, including sections that are not currently visible.
 
-Keep the report, JSON evidence and `SHA256.txt` together in a restricted folder. Protect the local configuration and IP cache as well. Never commit client data to Git.
+Each run stores JSON evidence and `SHA256.txt` in a separate temporary folder under the system temporary directory (`%TEMP%` on Windows). The terminal displays the path. The system may delete temporary files. For investigations, use `-OutputFolder` to specify a new, restricted evidence folder and archive a copy of the HTML report before the next run. Protect the local configuration and IP cache as well. Never commit client data to Git.
 
 ## Microsoft documentation
 

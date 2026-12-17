@@ -57,7 +57,7 @@ const directory=[...accounts.values()].filter(g=>!g[0].Admin).map(g=>({
 })).sort((a,b)=>b.Verify-a.Verify||b.Review-a.Review);
 const sections=['Overview','Staff access','Networks','Office sign-ins','Mail activity','Directory','Administrators','Data quality'];
 let page=0,person='',prior=0;
-$('#period').textContent=time(d.start)+'  →  '+time(d.end);
+$('#period').textContent=d.organization+' · '+time(d.start)+'  →  '+time(d.end);
 $('#status').textContent=d.status;
 if(d.geo.Skipped||d.geo.Unavailable)$('#warning').innerHTML='<div class="notice">DB-IP estimates unavailable for '+(d.geo.Skipped+d.geo.Unavailable)+' IPs. Microsoft locations are still shown. See Data quality.</div>';
 if(d.missing)$('#warning').innerHTML+='<div class="notice">Incomplete evidence · '+esc(d.missing)+'. Check permissions and retry before drawing conclusions.</div>';

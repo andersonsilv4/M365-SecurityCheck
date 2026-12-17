@@ -3,7 +3,8 @@
 param(
  [ValidateRange(1,168)][int]$Hours=48,
  [datetimeoffset]$EndUtc=[datetimeoffset]::UtcNow,
- [string]$OutputFolder=(Join-Path $HOME ('GNR-'+[guid]::NewGuid().ToString('N'))),
+ [string]$OutputFolder,
+ [string]$ReportFolder=($IsWindows ? 'C:\BowesIT\M365-SecurityCheck' : (Join-Path $HOME 'BowesIT/M365-SecurityCheck')),
  [ValidateRange(2,100)][int]$Threshold=5,
  [ValidateRange(1,120)][int]$Minutes=15,
  [string[]]$OfficeUPN,
@@ -66,7 +67,7 @@ if($Stage -eq 'Graph'){
  Import-Module Microsoft.Graph.Authentication
  $options=@{}
  if($config.tenant){$options.TenantId=([guid]$config.tenant).ToString()}
- $scopes=@('AuditLog.Read.All')
+ $scopes=@('AuditLog.Read.All','User.Read')
  if(!$FullExchange){$scopes+='AuditLogsQuery-Exchange.Read.All'}
  Write-Host 'Microsoft Graph — entre com a conta administrativa do cliente.'
  Connect-MgGraph @options -Scopes $scopes -ContextScope Process -NoWelcome -UseDeviceAuthentication
@@ -82,7 +83,14 @@ if($Stage -eq 'Graph'){
   [ordered]@{tenant=$tenant;admin=$admin;original=@();expanded=@();sessions=@()} |
    ConvertTo-Json | Out-File -LiteralPath $configPath -NoClobber
  }
- Save Identity ([ordered]@{Tenant=$tenant;Account=$admin})
+ $displayName=$null
+ try{
+  $org=Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName' -OutputType PSObject
+  $match=@($org.value | Where-Object {$_.id -eq $tenant})
+  if($match.Count -eq 1){$displayName=([string]$match[0].displayName).Trim()}
+ }catch{Write-Warning 'Microsoft Graph could not retrieve the organization name.'}
+ if(!$displayName){$displayName=$tenant;Write-Warning 'Using the tenant ID for the report name.'}
+ Save Identity ([ordered]@{Tenant=$tenant;Account=$admin;DisplayName=$displayName})
  foreach($type in 'interactiveUser','nonInteractiveUser','baseline'){
   Collect $type {
    $range="createdDateTime ge $(Iso $start) and createdDateTime le $(Iso $end)"
@@ -258,7 +266,14 @@ if($Stage -eq 'Exchange'){
  Disconnect-ExchangeOnline -Confirm:$false
  return
 }
-$OutputFolder=(New-Item -ItemType Directory -Path $OutputFolder).FullName
+$ReportFolder=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportFolder)
+if(!(Test-Path -LiteralPath $ReportFolder -PathType Container)){
+ if($IsWindows){$null=[IO.Directory]::CreateDirectory($ReportFolder)}
+ else{$null=[IO.Directory]::CreateDirectory($ReportFolder,[IO.UnixFileMode]'UserRead,UserWrite,UserExecute')}
+}
+$OutputFolder=if($OutputFolder){(New-Item -ItemType Directory -Path $OutputFolder).FullName}
+else{[IO.Directory]::CreateTempSubdirectory('Bowes-M365-').FullName}
+Write-Host "Evidence folder: $OutputFolder"
 if(!$IsWindows){[IO.File]::SetUnixFileMode($OutputFolder,[IO.UnixFileMode]'UserRead,UserWrite,UserExecute')}
 function ReadData($name){
  $path=Join-Path $OutputFolder "$name.json"
@@ -642,7 +657,12 @@ $state=$partial ? 'INCOMPLETE DATA' : 'SEARCHES COMPLETED'
 $headline=if($priority.Count){'Verify successful sign-ins with staff now'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
 $mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
+if(!$tenant){throw "No verified tenant. See $OutputFolder for diagnostics."}
+$tenantName=([string]$identity.DisplayName -replace '[<>:"/\\|?*\x00-\x1f]','_').Trim(' ','.')
+if(!$tenantName){$tenantName=$tenant}
+if($tenantName.Length -gt 120){$tenantName=$tenantName.Substring(0,120).TrimEnd(' ','.')}
 $view=[ordered]@{
+ organization=$identity.DisplayName
  start=(Iso $start);end=(Iso $end);status=$state;missing=$missing;headline=$headline;mode=$mode
  events=@(AccessRows $events);links=$staffLinks;adminLinks=$adminLinks;office=$officeRows
  changes=$staffChanges;adminChanges=@($directory | Where-Object {$_.Actor -in $admins})
@@ -656,9 +676,30 @@ $json=ConvertTo-Json -InputObject $view -Depth 16 -Compress -EscapeHandling Esca
 $nonce=[guid]::NewGuid().ToString('N')
 $template=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Bowes.template.html') -Raw
 $html=$template.Replace('@@NONCE@@',$nonce).Replace('@@DATA@@',$json)
-$path=Join-Path $OutputFolder Report.html
-Set-Content -LiteralPath $path -Value $html
+$marker="<meta name=`"bowes-tenant`" content=`"$tenant`">"
+$html=$html.Replace('<!doctype html>',"<!doctype html>`n$marker")
+$path=Join-Path $ReportFolder "$tenantName-Report.html"
+if([IO.File]::Exists($path)){
+ $header=Get-Content -LiteralPath $path -TotalCount 2
+ if($header -notcontains $marker){
+  # Two organizations can share a display name.
+  $path=Join-Path $ReportFolder "$tenantName-$tenant-Report.html"
+ }
+}
+$replace=$false
+if([IO.File]::Exists($path)){
+ if($partial){$path=Join-Path $OutputFolder "$tenantName-Report.html"}
+ elseif((Get-Content -LiteralPath $path -TotalCount 2) -contains $marker){$replace=$true}
+ else{throw "Unrecognized file at $path. Choose another -ReportFolder."}
+}
+# Publish only after the entire HTML file has been written.
+$pending=Join-Path ([IO.Path]::GetDirectoryName($path)) "$([guid]::NewGuid()).tmp"
+[IO.File]::WriteAllText($pending,$html)
+if(!$IsWindows){[IO.File]::SetUnixFileMode($pending,[IO.UnixFileMode]'UserRead,UserWrite')}
+[IO.File]::Move($pending,$path,$replace)
 Save Summary ([ordered]@{Tenant=$tenant;Start=(Iso $start);End=(Iso $end);Coverage=$coverage;Status=$state;Threshold=$Threshold;Minutes=$Minutes;High=$high;Links=$links;Office=$patterns})
-Get-ChildItem -LiteralPath $OutputFolder -File | Get-FileHash | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content -LiteralPath (Join-Path $OutputFolder SHA256.txt)
+$hashInputs=@(Get-ChildItem -LiteralPath $OutputFolder -File | ForEach-Object FullName)
+if($path -notin $hashInputs){$hashInputs+=$path}
+Get-FileHash -LiteralPath $hashInputs | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content -LiteralPath (Join-Path $OutputFolder SHA256.txt)
 Write-Host "$state · $path"
 if($partial){throw 'Consulte a cobertura no relatório.'}
