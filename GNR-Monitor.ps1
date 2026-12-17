@@ -9,6 +9,7 @@ param(
  [string[]]$OfficeUPN,
  [switch]$FullExchange,
  [switch]$OfflineAsn,
+ [switch]$OfflineGeo,
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
 $ErrorActionPreference='Stop'
@@ -502,6 +503,39 @@ $ipNotes=@{}
 foreach($property in $config.ipLookups.PSObject.Properties){
  if($property.Name -and $property.Value -is [string]){$ipNotes[$property.Name]=$property.Value}
 }
+# Public geolocation is separate from authentication and risk classification.
+$geoCache=@{}
+$geoState=@{Paused=$false;Calls=0}
+if(!$OfflineGeo){Write-Host 'Geolocalização pública via DB-IP · use -OfflineGeo para não enviar IPs.'}
+function PublicLocation([string]$address){
+ if($OfflineGeo){return 'Disabled'}
+ $ip=$null
+ if($address.Contains('%') -or ![ipaddress]::TryParse($address,[ref]$ip)){return 'Invalid or missing IP'}
+ if($ip.IsIPv4MappedToIPv6){$ip=$ip.MapToIPv4()}
+ $key=$ip.ToString()
+ $bytes=$ip.GetAddressBytes()
+ if($bytes.Length -eq 4){
+  if($key -match '^(0|10|127)\.|^169\.254\.|^172\.(1[6-9]|2[0-9]|3[01])\.|^192\.(168\.|0\.(0|2)\.|88\.99\.)|^198\.(18\.|19\.|51\.100\.)|^203\.0\.113\.' -or
+     $bytes[0] -ge 224 -or ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127)){return 'Non-public IP'}
+ }elseif(($bytes[0] -band 224) -ne 32 -or $key -match '^(2001:(db8|[0-9a-f]{1,2}|1[0-9a-f]{2}):|2001::|2002:|3fff:[0-9a-f]{1,3}:|3fff::)'){
+  return 'Non-public IP'
+ }
+ if($geoCache.ContainsKey($key)){return $geoCache[$key]}
+ if($geoState.Paused -or $geoState.Calls -ge 100){return 'Lookup limit reached'}
+ $geoState.Calls++
+ $geoCache[$key]='Unavailable'
+ try{
+  $result=Invoke-RestMethod -Uri "https://api.db-ip.com/v2/free/$key" -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
+  if($result.errorCode -eq 'OVER_QUERY_LIMIT'){$geoState.Paused=$true}
+  if($result.ipAddress -and $ip.Equals([ipaddress]$result.ipAddress)){
+   $parts=@($result.city,$result.stateProv,$result.countryCode) | Where-Object {$_ -is [string] -and $_.Trim() -and $_.Length -le 120}
+   if($parts){$geoCache[$key]=$parts -join ', '}
+  }
+ }catch{
+  if([int]$_.Exception.Response.StatusCode -in 403,429){$geoState.Paused=$true}
+ }
+ return $geoCache[$key]
+}
 function AccessRows($items){
  foreach($e in $items){
   $s=$e.Source
@@ -515,6 +549,7 @@ function AccessRows($items){
   [pscustomobject]@{Account=$e.User;UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
    Location=($place ? $place : 'Unknown')
    'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
+   'Public location (DB-IP)'=(PublicLocation $e.IP)
    'External IP lookup (manual)'=($ipNotes[[string]$e.IP] ?? 'Not recorded')
    Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}
@@ -567,7 +602,7 @@ $(if($FullExchange){
  if($forward.Count){Table 'Mailbox forwarding to check' ($forward | Where-Object Mailbox -NotIn $admins)}
 })
 $(if($officeRows.Count){"<h2>Office sign-in help</h2><p>One prompt can trigger several automatic retries. These are requests recorded by Microsoft. They cannot establish how often someone typed a password, which Office program asked, or whether activation failed.</p>";Table 'Repeated requests' $officeRows})
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. Location is the Microsoft Entra estimate at sign-in. External estimates are supplied manually. Different cities for one IP do not establish travel or physical presence. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
+<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. Location is the Microsoft Entra estimate at sign-in. DB-IP estimates are retrieved at report time. Manual notes are shown separately. Different cities for one IP do not establish travel or physical presence. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
 <details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p>$(Table 'Changes to verify' $staffChanges)</details>
 <details><summary>Administrators · $($adminAlerts.Count) sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
 $(Table 'Administrator sign-ins' (AccessRows $adminAlerts))
@@ -577,6 +612,7 @@ $(Table 'Administrator forwarding' ($forward | Where-Object Mailbox -In $admins)
 $(Table 'Sensitive directory activity' ($directory | Where-Object {$_.Actor -in $admins -and $_.Activity -match 'consent|credential|role member|permission grant|policy'}))</details>
 <details><summary>Technical details and data limitations</summary><p>Retention, permissions, licensing and reporting delays affect results. Empty data cannot rule out compromise. Blank fields were unavailable. See the local JSON evidence for raw identifiers and authentication steps.</p>
 $(Table 'Sources' $(foreach($k in $coverage.Keys){[pscustomobject]@{Source=$k;Status=$coverage[$k]}}))</details>
+<p>Public IP estimates · <a href="https://db-ip.com/" rel="noreferrer">IP Geolocation by DB-IP</a> · $($geoState.Calls) requests. Estimates do not affect risk ratings.</p>
 </main></html>
 "@
 $path=Join-Path $OutputFolder Report.html
