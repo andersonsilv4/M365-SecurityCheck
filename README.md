@@ -8,25 +8,28 @@ Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2
 ./GNR-Monitor.ps1 -Hours 48
 ```
 
-Use a conta administrativa do cliente nas duas autenticações por código de dispositivo. Use somente os códigos gerados no seu terminal, primeiro pelo Graph e depois pelo Exchange. Se o Graph não identificar a conta, o Exchange não será iniciado. Se a conta ou o tenant divergirem, as consultas do Exchange serão canceladas. O script não grava códigos nem tokens na configuração. Respeite as políticas do cliente. Não use como SYSTEM ou tarefa sem interação. As consultas são somente leitura. Os módulos rodam em processos separados. Use o modo padrão, pois Stage é interno.
+## Autenticação e escopo
 
-O Graph precisa de AuditLog.Read.All delegado com consentimento administrativo e função de leitura de relatórios compatível. Verifique Entra P1/P2 para acesso aos logs e P2 para detalhes de risco. No Exchange, confira acesso a Search-UnifiedAuditLog (View-Only Audit Logs ou Audit Logs), Get-Mailbox, Get-InboxRule e Get-AcceptedDomain no escopo do tenant. Auditoria, eventos disponíveis e retenção variam com a licença e as configurações. O endpoint de sign-ins beta pode mudar.
+Por padrão, entre uma vez pelo código de dispositivo do Microsoft Graph com a conta corporativa do cliente. Use apenas códigos gerados no seu terminal. A primeira execução pode exigir consentimento administrativo para **AuditLog.Read.All** e **AuditLogsQuery-Exchange.Read.All**. Verifique também função de leitura de relatórios do Entra e acesso à pesquisa de auditoria do Purview. O script cria uma pesquisa no Purview, aguarda até dez minutos e lê as páginas de resultados. Não altera caixas, mensagens ou políticas. A pesquisa pode ficar no histórico do Purview.
 
-## Leitura do painel
-
-Abra Report.html no caminho indicado. Cada execução cria uma pasta nova no perfil do usuário. Use Ctrl+F após expandir as seções. Guarde os JSON e SHA256.txt juntos em armazenamento restrito. São evidências selecionadas e hashes locais, sem assinatura. Não inclua esses arquivos em commits.
-
-1. Confira cobertura e período UTC. Falhas parciais produzem erro ao final. Se atingir 50 mil registros por busca Exchange, divida o período com Hours e EndUtc. Repita com sobreposição para capturar atrasos. Um resultado vazio não garante auditoria habilitada.
-2. Priorize logins bem-sucedidos de risco, sessões ou IPs do incidente e sucessos após falhas. O limite padrão é 5 eventos em 15 minutos. Códigos 50126, 50053 e 500121 entram no padrão por conta. Para várias contas na mesma origem, usa-se 50126. NAT, VPN, erros de senha e aplicativos desatualizados geram falsos positivos. Mudanças frente aos 7 dias anteriores são contexto. Um histórico curto ou ausente reduz a confiança.
-3. Confira authenticationDetails, correlationId, sessionId e deviceDetail nos JSON pelo ID. Para envios e alterações, procura o sucesso sinalizado anterior mais próximo em até 2 horas por ator e sessão Entra. Sem sessão na auditoria, usa apenas sucessos de alta prioridade por ator e tempo. Confira operações delegadas, regras e MessageId no Purview e no rastreamento do Exchange. Send não prova entrega ou fraude. Confirme o acesso por canal independente.
-4. Regras ativas com encaminhamento, redirecionamento, exclusão, mudança de pasta ou marcação de leitura entram na revisão. Sem destino de envio ou com todos os domínios reconhecidos no tenant, só entram na contagem. Domínio aceito não garante destino final interno, sobretudo com grupos, contatos ou roteamento híbrido. Destinos externos ou não resolvidos ficam visíveis. Encaminhamento da caixa é uma configuração separada. A auditoria histórica conserva metadados de operações mesmo quando a regra já foi apagada. Alterações correlacionadas podem aparecer sem conteúdo da regra.
-5. Office procura o maior pico por conta, aplicativo, recurso, dispositivo e tipo, e o primeiro sucesso posterior no mesmo grupo. A conta administrativa continua na segurança. O filtro OfficeUPN afeta só o diagnóstico. Um prompt local pode não gerar evento.
+O modo padrão procura envios e alterações de regras e permissões no período. O estado atual das regras e dos encaminhamentos exige o modo completo.
 
 ```powershell
-./GNR-Monitor.ps1 -Hours 96 -OfficeUPN 'ana@example.org','bia@example.org' -Threshold 5 -Minutes 15
-./GNR-Monitor.ps1 -Hours 6 -EndUtc '2026-05-01T11:00:00Z'
+./GNR-Monitor.ps1 -Hours 48 -FullExchange
 ```
 
-Valide em período conhecido comparando IDs do Entra e do Purview. A demonstração usa dados fictícios. O script não bloqueia contas nem garante detectar uso de sessão roubada sem sinais registrados.
+Esse modo usa duas autenticações independentes, Graph e Exchange Online. Ele substitui a pesquisa Graph do Purview por Search-UnifiedAuditLog e consulta Get-Mailbox, Get-InboxRule, Get-Recipient e Get-AcceptedDomain. Confira o acesso a esses comandos no tenant. Conta ou tenant divergentes interrompem as consultas do Exchange. Use uma sessão interativa, sem SYSTEM. O parâmetro Stage é interno.
 
-[Sign-ins Graph](https://learn.microsoft.com/graph/api/signin-list?view=graph-rest-beta) · [Auditoria Exchange](https://learn.microsoft.com/powershell/module/exchangepowershell/search-unifiedauditlog) · [Compatibilidade do módulo](https://learn.microsoft.com/powershell/exchange/exchange-online-powershell-v2)
+## Como interpretar Report.html
+
+- **Staff sign-ins to verify** destaca acessos bem-sucedidos com risco Microsoft, indicador de incidente ou sequência preocupante de falhas. Um novo IP ou uma cidade diferente isoladamente ficam fora dos alertas. País e dispositivo inéditos juntos entram em revisão quando há histórico da conta nos sete dias anteriores. Para várias falhas seguidas de sucesso, dispositivo ou IP familiar reduz a prioridade sem apagar outros sinais.
+- **Follow-up actions** mostra ações até duas horas após um sucesso de alta prioridade. O vínculo mais forte exige mesma conta e sessão. Sem sessão, operações sensíveis podem aparecer por proximidade de horário, com vínculo fraco. Um envio comum sem sessão fica de fora. Confirme o resultado, o ID no Purview e a entrega no rastreamento do Exchange.
+- **Office sign-in help** explica o código, o pico de falhas ou desafios e eventual sucesso posterior no mesmo aplicativo, recurso, dispositivo e tipo. Um aplicativo pode repetir pedidos automaticamente. Um prompt do Word pode não aparecer nos logs.
+- **Staff networks** usa localização aproximada do Entra e o número de sistema autônomo (ASN). A tabela local cobre alguns provedores canadenses. Adicione outros em `providers` no monitor.local.json, por exemplo `"providers":{"852":"TELUS"}`. Nenhum IP é enviado para geolocalização externa. A rede pode ser móvel ou fixa. VPNs e operadoras podem indicar outra cidade.
+- **Administrators** separa a conta autenticada. Adicione outras contas administrativas em `adminAccounts` como lista de e-mails. Operações rotineiras e volumes de envio ficam fora do painel.
+- **Mail protection** no modo completo mostra a contagem de regras internas selecionadas e separa destinos externos de nomes ambíguos. Um endereço ou nome único de caixa interna pode ser reconhecido. Contatos, grupos e nomes duplicados exigem confirmação. O destino final de redirecionamentos encadeados não é garantido.
+- **Incomplete data** indica falha parcial. Confira permissões e repita com períodos menores se necessário. Mesmo pesquisas concluídas dependem de licença, retenção e atraso de ingestão. Verifique Entra P1/P2 para acesso aos logs e P2 para detalhes de risco. O endpoint de sign-ins beta pode mudar.
+
+A pasta indicada no terminal contém o relatório, evidências selecionadas em JSON e hashes SHA-256. Mantenha acesso restrito. Exemplo.html usa dados fictícios.
+
+[Sign-ins Graph](https://learn.microsoft.com/graph/api/signin-list?view=graph-rest-beta) · [Pesquisa no Purview](https://learn.microsoft.com/graph/api/security-auditcoreroot-post-auditlogqueries?view=graph-rest-1.0) · [Auditoria Exchange](https://learn.microsoft.com/powershell/module/exchangepowershell/search-unifiedauditlog)
