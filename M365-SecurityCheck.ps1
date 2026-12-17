@@ -4,6 +4,7 @@ param(
  [ValidateRange(1,168)][int]$Hours=48,
  [datetimeoffset]$EndUtc=[datetimeoffset]::UtcNow,
  [string]$OutputFolder,
+ [guid]$TenantId,
  [string]$ReportFolder=($IsWindows ? 'C:\BowesIT\M365-SecurityCheck' : (Join-Path $HOME 'BowesIT/M365-SecurityCheck')),
  [ValidateRange(2,100)][int]$Threshold=5,
  [ValidateRange(1,120)][int]$Minutes=15,
@@ -16,18 +17,41 @@ param(
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
 $ErrorActionPreference='Stop'
-$configPath=Join-Path $PSScriptRoot 'monitor.local.json'
-$config=if(Test-Path -LiteralPath $configPath){
- Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+# Only select a client profile after Graph has verified the tenant.
+function Get-ClientProfile([guid]$Id){
+ $directory=Join-Path $PSScriptRoot "tenants/$Id"
+ if(!(Test-Path -LiteralPath $directory)){
+  if($IsWindows){$null=[IO.Directory]::CreateDirectory($directory)}
+  else{$null=[IO.Directory]::CreateDirectory($directory,[IO.UnixFileMode]'UserRead,UserWrite,UserExecute')}
+ }
+ $path=Join-Path $directory 'monitor.local.json'
+ if(!(Test-Path -LiteralPath $path)){
+  $profile=[ordered]@{tenant=$Id.ToString();adminAccounts=@();original=@();expanded=@();sessions=@()}
+  $legacy=Join-Path $PSScriptRoot 'monitor.local.json'
+  if(Test-Path -LiteralPath $legacy){
+   try{
+    $old=Get-Content -Raw -LiteralPath $legacy | ConvertFrom-Json
+    if($old.tenant -and [guid]$old.tenant -eq $Id){
+     foreach($key in 'original','expanded','sessions','providers','ipLookups'){
+      if($null -ne $old.$key){$profile[$key]=$old.$key}
+     }
+     $profile.adminAccounts=@(@($old.adminAccounts)+@($old.admin) | Where-Object {$_} | Sort-Object -Unique)
+     Write-Host "Importing matching settings from $legacy"
+    }
+   }catch{Write-Warning 'Cannot read legacy settings. Check the new client profile for missing indicators.'}
+  }
+  $profile | ConvertTo-Json -Depth 10 | Out-File -LiteralPath $path -NoClobber
+ }
+ $profile=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+ if(!$profile.tenant -or [guid]$profile.tenant -ne $Id){throw "Tenant mismatch in $path"}
+ Write-Host "Client settings: $path"
+ return $profile
 }
 $tenant=$null
 $admin=$null
-$original=@($config.original | Where-Object {$_})
-$expanded=@($config.expanded | Where-Object {$_})
-$sessions=@($config.sessions | Where-Object {$_})
 $end=$EndUtc.UtcDateTime
 $start=$end.AddHours(-$Hours)
-function Iso([datetime]$time){$time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')}
+function Iso([datetime]$time){$time.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ',[cultureinfo]::InvariantCulture)}
 function Save($name,$value){
  ConvertTo-Json -InputObject $value -Depth 24 -Compress | Set-Content -LiteralPath (Join-Path $OutputFolder "$name.json")
 }
@@ -40,7 +64,7 @@ function Collect($name,[scriptblock]$query){
   $state="INCOMPLETE ($($_.Exception.GetType().Name) $($_.Exception.Response.StatusCode))"
   Write-Warning "$name - $state"
  }
- if($state -ne 'OK'){Write-Warning "Verifique acesso e limites de $name"}
+ if($state -ne 'OK'){Write-Warning "Check access and query limits for $name"}
  $coverage[$name]=[ordered]@{Status=$state;Count=$records.Count}
  Save $name $records
 }
@@ -63,27 +87,21 @@ function GraphRows($path,$filter){
   $uri=$page.'@odata.nextLink'
  }
 }
-if($Stage -ne 'All' -and !(Test-Path -LiteralPath $OutputFolder -PathType Container)){throw 'Execute sem -Stage para criar o relatório.'}
+if($Stage -ne 'All' -and !(Test-Path -LiteralPath $OutputFolder -PathType Container)){throw 'Run without -Stage to create the report.'}
 if($Stage -eq 'Graph'){
  Import-Module Microsoft.Graph.Authentication
  $options=@{}
- if($config.tenant){$options.TenantId=([guid]$config.tenant).ToString()}
+ if($TenantId){$options.TenantId=$TenantId.ToString()}
  $scopes=@('AuditLog.Read.All','User.Read')
  if(!$FullExchange){$scopes+='AuditLogsQuery-Exchange.Read.All'}
- Write-Host 'Microsoft Graph — entre com a conta administrativa do cliente.'
+ Write-Host 'Microsoft Graph · Sign in with the client administrator account.'
  Connect-MgGraph @options -Scopes $scopes -ContextScope Process -NoWelcome -UseDeviceAuthentication
  $context=Get-MgContext
  $tenant=([guid]$context.TenantId).ToString()
  $admin=[string]$context.Account
- if($tenant -eq [guid]::Empty.ToString() -or [string]::IsNullOrWhiteSpace($admin)){throw 'Identidade Graph indisponível'}
- if(($options.TenantId -and $tenant -ne $options.TenantId) -or ($config.admin -and $admin -ne $config.admin)){
-  throw 'A identidade Graph diverge de monitor.local.json. Coleta interrompida.'
- }
+ if($tenant -eq [guid]::Empty.ToString() -or [string]::IsNullOrWhiteSpace($admin)){throw 'Graph identity unavailable'}
+ if($options.TenantId -and $tenant -ne $options.TenantId){throw 'The signed-in tenant does not match -TenantId.'}
  Write-Host "Graph · $admin · tenant $tenant"
- if(!(Test-Path -LiteralPath $configPath)){
-  [ordered]@{tenant=$tenant;admin=$admin;original=@();expanded=@();sessions=@()} |
-   ConvertTo-Json | Out-File -LiteralPath $configPath -NoClobber
- }
  $displayName=$null
  try{
   $org=Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/organization?$select=id,displayName' -OutputType PSObject
@@ -115,7 +133,7 @@ if($Stage -eq 'Graph'){
  }
  if(!$FullExchange){
   Collect MailAudit {
-   Write-Host 'Consultando a auditoria do Exchange via Microsoft Purview...'
+   Write-Host 'Searching Exchange audit records in Microsoft Purview...'
    $root='https://graph.microsoft.com/v1.0/security/auditLog/queries'
    $body=@{
     displayName="M365 monitor $([guid]::NewGuid())"
@@ -155,13 +173,13 @@ if($Stage -eq 'Graph'){
 if($Stage -eq 'Exchange'){
  Import-Module ExchangeOnlineManagement
  $identity=Get-Content -LiteralPath (Join-Path $OutputFolder Identity.json) -Raw | ConvertFrom-Json
- if(!$identity.Tenant -or !$identity.Account){throw 'Identidade Graph ausente'}
- Write-Host "2/2 · Exchange Online — entre com $($identity.Account)."
+ if(!$identity.Tenant -or !$identity.Account){throw 'Missing Graph identity'}
+ Write-Host "2/2 · Exchange Online — sign in as $($identity.Account)."
  Connect-ExchangeOnline -Device -ShowBanner:$false
  $connections=@(Get-ConnectionInformation)
  if($connections.Count -ne 1 -or $connections[0].TenantID -ne $identity.Tenant -or
     $connections[0].UserPrincipalName -ne $identity.Account){
-  throw 'Conta ou tenant do Exchange diferente do Graph ou indisponível. Consultas do Exchange canceladas.'
+  throw 'Exchange identity is unavailable or differs from Graph. Exchange queries cancelled.'
  }
  $queries=@{
   Changes='New-InboxRule','Set-InboxRule','Remove-InboxRule','UpdateInboxRules','Set-Mailbox','Add-MailboxPermission','Add-RecipientPermission','New-TransportRule','Set-TransportRule'
@@ -259,7 +277,7 @@ if($Stage -eq 'Exchange'){
      if($scope -eq 'Internal'){[pscustomobject]@{Scope=$scope}}
      else {[pscustomobject]@{Scope=$scope;Mailbox=$m.PrimarySmtpAddress;Name=$_.Name;Description=$_.Description}}
     }
-   } catch {$failed++; Write-Warning "Regras indisponíveis para $($m.PrimarySmtpAddress)"}
+   } catch {$failed++; Write-Warning "Rules unavailable for $($m.PrimarySmtpAddress)"}
   }
   if($failed){throw 'Incomplete rules'}
  }
@@ -290,11 +308,14 @@ foreach($part in 'Graph','Exchange'){
    $coverage.Exchange='Skipped because Graph identity was unavailable'
    break
   }
-  $tenant=$identity.Tenant
+  $tenant=([guid]$identity.Tenant).ToString()
+  if($TenantId -and $TenantId -ne [guid]$tenant){throw 'Unexpected tenant in Graph results.'}
+  $config=Get-ClientProfile $tenant
   $admin=$identity.Account
   if(!$FullExchange){break}
  }
  $extra=@()
+ if($TenantId){$extra+=@('-TenantId',$TenantId.ToString())}
  if($FullExchange){$extra+="-FullExchange"}
  & $exe -NoProfile -File $PSCommandPath -Stage $part -Hours $Hours -EndUtc $end.ToString('o') -OutputFolder $OutputFolder @extra
  if($LASTEXITCODE -ne 0){$partial=$true; $coverage[$part]="FAILED ($LASTEXITCODE)"}
@@ -304,6 +325,10 @@ foreach($part in 'Graph','Exchange'){
   if($p.Value.Status -ne 'OK'){$partial=$true}
  }
 }
+if(!$tenant){throw "No verified tenant. See $OutputFolder for diagnostics."}
+$original=@($config.original | Where-Object {$_})
+$expanded=@($config.expanded | Where-Object {$_})
+$sessions=@($config.sessions | Where-Object {$_})
 $admins=@($admin)+@($config.adminAccounts)
 $known=@{}
 $history=@{}
@@ -474,8 +499,8 @@ function ExplainCode($code){
   default {'Check the Microsoft failure reason in the sign-in details.'}
  }
 }
-# Network operators change. Local labels avoid sending staff IPs to lookup services.
-$providers=@{'7992'='Cogeco Connexion Inc.';'852'='TELUS';'5769'='Videotron';'812'='Rogers';'577'='Bell Canada';'6327'='Shaw';'855'='Bell Aliant'}
+# Explicit tenant labels take precedence over external ASN results.
+$providers=@{}
 foreach($property in $config.providers.PSObject.Properties){
  if($property.Name){$providers[$property.Name]=$property.Value}
 }
@@ -519,7 +544,7 @@ foreach($property in $config.ipLookups.PSObject.Properties){
 # covers only processes sharing this local folder, not the entire office NAT.
 function ReserveGeoRequest {
  $clock=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetimeoffset]::UtcNow,'Europe/Paris')
- $today=$clock.ToString('yyyy-MM-dd')
+ $today=$clock.ToString('yyyy-MM-dd',[cultureinfo]::InvariantCulture)
  $quotaPath=Join-Path $PSScriptRoot "$geoPrefix.quota.local.json"
  $lock=$null
  try{
@@ -537,7 +562,7 @@ function ReserveGeoRequest {
   [IO.File]::Move("$quotaPath.tmp.json",$quotaPath,$true)
   return $true
  }catch{
-  Write-Warning 'Contador de consultas de localização indisponível. Consultas suspensas.'
+  Write-Warning 'Location request counter unavailable. Lookups paused.'
   return $false
  }finally{if($lock){$lock.Dispose()}}
 }
@@ -548,7 +573,7 @@ $geoCache=@{}
 $geoState=@{Paused=$false;Today=$null;DailyLimit=$GeoLimit;Calls=0;Reused=0;Skipped=0;Unavailable=0}
 $diskCache=@{}
 $geoPrefix=if($GeoProvider -eq 'IP2Location'){'geo.ip2location'}elseif($GeoProvider -eq 'MaxMind'){'geo.maxmind'}else{'geo'}
-$cachePath=Join-Path $PSScriptRoot "$geoPrefix.local.json"
+$cachePath=Join-Path $PSScriptRoot "tenants/$tenant/$geoPrefix.local.json"
 $geoAuth=@{}
 if(!$OfflineGeo -and $GeoProvider -eq 'MaxMind'){
  $geoAuth.Authentication='Basic'
@@ -564,7 +589,7 @@ if(!$OfflineGeo -and (Test-Path -LiteralPath $cachePath)){
     $diskCache[$entry.Key]=$entry.Value
    }
   }
- }catch{Write-Warning 'Cache de localização ilegível. Os resultados serão renovados.'}
+ }catch{Write-Warning 'Location cache unreadable. Refreshing results.'}
 }
 if(!$OfflineGeo){Write-Host "IP location provider · $GeoProvider · -OfflineGeo disables lookups."}
 function PublicLocation([string]$address){
@@ -652,7 +677,7 @@ if(!$OfflineGeo -and ($diskCache.Count -or (Test-Path -LiteralPath $cachePath)))
   $diskCache | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $tempCache
   if(!$IsWindows){[IO.File]::SetUnixFileMode($tempCache,[IO.UnixFileMode]'UserRead,UserWrite')}
   [IO.File]::Move($tempCache,$cachePath,$true)
- }catch{Write-Warning 'Não foi possível salvar o cache de localização.'}
+ }catch{Write-Warning 'Could not save the location cache.'}
 }
 $lookupBudget.Restart()
 function AccessRows($items){
@@ -704,7 +729,7 @@ $state=$partial ? 'INCOMPLETE DATA' : 'SEARCHES COMPLETED'
 $headline=if($priority.Count){'Verify successful sign-ins with staff now'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
 $mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
-if(!$tenant){throw "No verified tenant. See $OutputFolder for diagnostics."}
+
 $tenantName=([string]$identity.DisplayName -replace '[<>:"/\\|?*\x00-\x1f]','_').Trim(' ','.')
 if(!$tenantName){$tenantName=$tenant}
 if($tenantName.Length -gt 120){$tenantName=$tenantName.Substring(0,120).TrimEnd(' ','.')}
@@ -749,4 +774,4 @@ $hashInputs=@(Get-ChildItem -LiteralPath $OutputFolder -File | ForEach-Object Fu
 if($path -notin $hashInputs){$hashInputs+=$path}
 Get-FileHash -LiteralPath $hashInputs | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content -LiteralPath (Join-Path $OutputFolder SHA256.txt)
 Write-Host "$state · $path"
-if($partial){throw 'Consulte a cobertura no relatório.'}
+if($partial){throw 'Check Data quality in the report.'}

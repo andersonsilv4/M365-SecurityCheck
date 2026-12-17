@@ -1,12 +1,12 @@
-# GNR Monitor for Microsoft 365
+# M365 Security Check
 
-GNR Monitor helps the Bowes IT Solutions team review staff sign-ins, investigate unusual activity and check for related email activity. It generates a local HTML report with a timeline for each account.
+M365 Security Check helps the Bowes IT Solutions team review staff sign-ins, investigate unusual activity and check for related email activity. It generates a local HTML report with a timeline for each account.
 
-**Want to see the report first?** Open [Exemplo.html](Exemplo.html) in a browser after downloading the project. It uses fictional data.
+**Want to see the report first?** Open [Example.html](Example.html) in a browser after downloading the project. It uses fictional data.
 
 ## Quick start
 
-Use **PowerShell 7.4 or later** on Windows, macOS or Linux. Open PowerShell in the project folder and keep `Bowes.template.html` beside `GNR-Monitor.ps1`.
+Use **PowerShell 7.4 or later** on Windows, macOS or Linux. Open PowerShell in the project folder and keep `Bowes.template.html` beside `M365-SecurityCheck.ps1`.
 
 **1. Install the Microsoft Graph module** once per user.
 
@@ -19,12 +19,20 @@ Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSG
 By default, the script sends public sign-in IP addresses to IP2Location.io for location estimates. Check the client's privacy policy before running it. To skip external IP and network lookups, add `-OfflineGeo -OfflineAsn`.
 
 ```powershell
-./GNR-Monitor.ps1 -Hours 48
+./M365-SecurityCheck.ps1 -Hours 48
 ```
 
 **3. Sign in** with the client's authorized administrator account. Follow the Microsoft instructions in your terminal and complete multi-factor authentication (MFA) if prompted. Use only the code from your own terminal. Never share it.
 
-The script detects the tenant and account automatically. On the first run, it saves both in `monitor.local.json` and checks them on future runs. Use a separate project folder for each client.
+Use the same installation for multiple clients in the **Microsoft 365 global commercial cloud**. Sign in to one tenant per run. The script identifies the tenant and administrator from Microsoft Graph. It never selects a client based on a previous login. National cloud endpoints are not supported.
+
+If you have access to multiple tenants, you can specify the expected tenant ID. The script stops if the signed-in tenant differs.
+
+```powershell
+./M365-SecurityCheck.ps1 -TenantId '11111111-2222-3333-4444-555555555555' -Hours 48
+```
+
+Replace the sample GUID with the client's tenant ID. Omit `-TenantId` for automatic detection. Each tenant needs its own permissions and consent.
 
 **4. Open `{Tenant}-Report.html`** at the path shown in the terminal.
 
@@ -75,7 +83,7 @@ Use **Full Exchange** to inspect current inbox rules and mailbox forwarding. Ins
 
 ```powershell
 Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2 -Repository PSGallery
-./GNR-Monitor.ps1 -Hours 48 -FullExchange
+./M365-SecurityCheck.ps1 -Hours 48 -FullExchange
 ```
 
 This mode requires **two sign-ins**, one for Microsoft Graph and one for Exchange Online. Use the same account for both. If the account or tenant differs, the script stops the Exchange queries.
@@ -104,7 +112,7 @@ If a search times out or reaches a result limit, retry with a shorter period, su
 Review the 96 hours ending at a specific UTC time. Limit the Office diagnostics to two employees while keeping the security review tenant-wide.
 
 ```powershell
-./GNR-Monitor.ps1 -Hours 96 -EndUtc '2026-05-01T12:00:00Z' -OfficeUPN 'alex@example.org','sam@example.org'
+./M365-SecurityCheck.ps1 -Hours 96 -EndUtc '2026-05-01T12:00:00Z' -OfficeUPN 'alex@example.org','sam@example.org'
 ```
 
 The default threshold is five events in 15 minutes. Use `-Threshold` and `-Minutes` to adjust the settings for repeated sign-in attempts and Office diagnostics.
@@ -114,7 +122,9 @@ The default threshold is five events in 15 minutes. Use `-Threshold` and `-Minut
 <details>
 <summary>Customize the client configuration</summary>
 
-Edit `monitor.local.json` after the first run. Keep the existing `tenant` and `admin` values.
+Edit `tenants/<tenant-id>/monitor.local.json` after the first run. Keep the existing `tenant` value. The signed-in account is always treated as an administrator in the report.
+
+**Upgrading an existing installation?** On first use, the script imports settings from the original `monitor.local.json` only if its tenant ID matches. The original file remains unchanged. The previous administrator is added to `adminAccounts`. Future runs use the tenant-specific file. Update any scheduled commands to use the new script name. Use an interactive session for authentication.
 
 | Setting | What to add |
 | --- | --- |
@@ -132,9 +142,9 @@ Use JSON arrays for the first four settings. For example, set `adminAccounts` to
 <details>
 <summary>Manage external lookups and daily limits</summary>
 
-- **IP locations.** The script checks each distinct public sign-in IP address, prioritizing alerts. It reuses successful results from a provider-specific cache (default: `geo.ip2location.local.json`) for 24 hours. Each uncached address requires at most one HTTPS request per run. Use `-OfflineGeo` to disable these lookups.
+- **IP locations.** The script checks each distinct public sign-in IP address, prioritizing alerts. It reuses successful results from a tenant-specific and provider-specific cache (default: `geo.ip2location.local.json`) for 24 hours. Each uncached address requires at most one HTTPS request per run. Use `-OfflineGeo` to disable these lookups.
 - **Network operators.** The script checks local ASN labels first, then RIPEstat and IPverse for unknown networks. These requests include the ASN. Use `-OfflineAsn` to disable external ASN lookups.
-- **Daily limit.** The script allows 1,000 IP2Location.io request attempts (500 for DB-IP or MaxMind) per project folder per day by default. Use `-GeoLimit 100` to lower that limit. The local counter in the provider’s quota file resets at midnight in the `Europe/Paris` time zone. Failed attempts count towards the limit.
+- **Daily limit.** Each project folder shares a daily request budget across clients. The default is 1,000 attempts for IP2Location.io and 500 each for DB-IP and MaxMind. Use `-GeoLimit 100` to lower that limit. The local counter in the provider’s quota file resets at midnight in the `Europe/Paris` time zone. Failed attempts count towards the limit.
 - **Service limits.** The provider's quota may differ or be shared with other computers. The script pauses new lookups if it reaches the local limit or receives HTTP 403 or 429. It never falls back to unencrypted HTTP.
 
 External services can see the public IP address of the computer making the request. The script does not send employee names, email addresses, authentication tokens or sign-in times to these services.
@@ -154,7 +164,7 @@ The overview shows a specific employee only when a review signal merits attentio
 [IP2Location.io](https://www.ip2location.io/) is the default and requires no API key for the anonymous endpoint. The report shows the provider's proxy assessment when available. A negative result cannot rule out a proxy or prove a sign-in is legitimate. To use DB-IP, add `-GeoProvider DB-IP`. To use [MaxMind GeoLite City](https://dev.maxmind.com/geoip/docs/web-services/) instead, run the following command.
 
 ```powershell
-./GNR-Monitor.ps1 -Hours 48 -GeoProvider MaxMind
+./M365-SecurityCheck.ps1 -Hours 48 -GeoProvider MaxMind
 ```
 
 Enter your MaxMind account ID and licence key at the local credential prompt. The script uses HTTPS and separate caches and counters for each provider. Check your account quota and the client's data sharing policy first. The optional accuracy radius is in kilometres. It describes uncertainty around an estimated network location. It cannot verify a person's physical location.

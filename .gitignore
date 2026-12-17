@@ -2,7 +2,9 @@
 *.csv
 Report.html
 SHA256.txt
-GNR-SecurityCheck.ps1
+*-SecurityCheck.ps1
+!M365-SecurityCheck.ps1
+tenants/
 geo.quota.local.json.lock
 *-Report.html
 geo.maxmind.quota.local.json.lock
