@@ -1,45 +1,145 @@
-# GNR Monitor · Microsoft 365
+# GNR Monitor for Microsoft 365
 
-Execute no **PowerShell 7.4 ou mais recente** em Windows, Linux ou macOS com suporte aos módulos Microsoft. Use uma pasta privada e uma sessão interativa. Na primeira autenticação, o script identifica a conta e o tenant pelo Graph e grava ambos em monitor.local.json para validar as próximas execuções. Uma configuração anterior continua válida. Para trocar de cliente, use outra pasta de projeto com configuração separada. O arquivo monitor.local.json fica fora do Git. Para reaproveitar indicadores antigos, adicione os IPs originais em original, IPs correlacionados em expanded e IDs de sessão em sessions, como listas de strings JSON. As listas começam vazias. Não publique esses dados.
+GNR Monitor helps the Bowes IT Solutions team review staff sign-ins, investigate unusual activity and check for related email activity. It generates a local HTML report with a timeline for each account.
+
+**Want to see the report first?** Open [Exemplo.html](Exemplo.html) in a browser after downloading the project. It uses fictional data.
+
+## Quick start
+
+Use **PowerShell 7.4 or later** on Windows, macOS or Linux. Open PowerShell in the project folder and keep `Bowes.template.html` beside `GNR-Monitor.ps1`.
+
+**1. Install the Microsoft Graph module** once per user.
 
 ```powershell
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSGallery
-Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2 -Repository PSGallery
+```
+
+**2. Review the past 48 hours.**
+
+By default, the script sends public sign-in IP addresses to DB-IP for location estimates. Check the client's privacy policy before running it. To skip external IP and network lookups, add `-OfflineGeo -OfflineAsn`.
+
+```powershell
 ./GNR-Monitor.ps1 -Hours 48
 ```
 
-## Autenticação e escopo
+**3. Sign in** with the client's authorized administrator account. Follow the Microsoft instructions in your terminal and complete multi-factor authentication (MFA) if prompted. Use only the code from your own terminal. Never share it.
 
-Por padrão, entre uma vez pelo código de dispositivo do Microsoft Graph com a conta corporativa do cliente. Use apenas códigos gerados no seu terminal. A primeira execução pode exigir consentimento administrativo para **AuditLog.Read.All** e **AuditLogsQuery-Exchange.Read.All**. Verifique também função de leitura de relatórios do Entra e acesso à pesquisa de auditoria do Purview. O script cria uma pesquisa no Purview, aguarda até dez minutos e lê as páginas de resultados. Não altera caixas, mensagens ou políticas. A pesquisa pode ficar no histórico do Purview.
+The script detects the tenant and account automatically. On the first run, it saves both in `monitor.local.json` and checks them on future runs. Use a separate project folder for each client.
 
-O modo padrão procura envios e alterações de regras e permissões no período. O estado atual das regras e dos encaminhamentos exige o modo completo.
+**4. Open `Report.html`** at the path shown in the terminal. The report works offline in a browser with JavaScript enabled. Select an employee's account to see their timeline. All times are in UTC.
+
+## What to check first
+
+1. **Check for missing data.** If the report says **Incomplete data**, open **Data quality** to see which sources failed.
+2. **Review flagged sign-ins.** Confirm the time, app and device with the employee using a known phone number.
+3. **If the employee denies the activity**, preserve the event IDs and follow your incident response procedure. Check **Mail activity** for related events.
+
+A flagged sign-in is a reason to investigate. A report with no alerts cannot rule out unauthorized access.
+
+## Report sections
+
+| Section | What to look for |
+| --- | --- |
+| Overview | Key findings, recommended next steps and accounts to review first |
+| Staff access | Successful sign-ins to verify, failed attempts and individual timelines |
+| Networks | IP addresses, network operators, location estimates and shared connections |
+| Office sign-ins | Repeated requests, error explanations and any later successful sign-in |
+| Mail activity | Email and mailbox events within two hours of a high-priority sign-in |
+| Directory | Changes to permissions, authentication methods and policies |
+| Administrators | Activity for the signed-in administrator and any additional admin accounts you specify |
+| Data quality | Collection results, missing sources and DB-IP usage |
+
+Use the search box and filters to narrow the results. Select **Print / PDF** to print the current section or save it as a PDF.
+
+### How to interpret the evidence
+
+- **New IP address.** A new IP alone does not trigger an alert. When sign-in history is available, the script checks whether both the country and device are new to the account over the previous seven days.
+- **Different cities.** Microsoft Entra ID estimates the location at sign-in. DB-IP provides a separate estimate. Mobile networks, office gateways and VPNs can make the same connection appear in different cities.
+- **Repeated Office requests.** One prompt can trigger several background retries. A later successful sign-in does not confirm that an Office activation issue has been resolved.
+- **Related email activity.** A matching account and session provide stronger evidence than timing alone. Check the audit event in Microsoft Purview and use Exchange message trace to verify delivery.
+
+## When to use the full Exchange review
+
+The default mode uses **one Microsoft Graph sign-in** to review sign-ins, directory changes and Exchange audit history. It creates an audit search in Microsoft Purview and waits up to 10 minutes for the results.
+
+Use **Full Exchange** to inspect current inbox rules and mailbox forwarding. Install the Exchange module once, then run the script with `-FullExchange`.
 
 ```powershell
+Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2 -Repository PSGallery
 ./GNR-Monitor.ps1 -Hours 48 -FullExchange
 ```
 
-Esse modo usa duas autenticações independentes, Graph e Exchange Online. Ele substitui a pesquisa Graph do Purview por Search-UnifiedAuditLog e consulta Get-Mailbox, Get-InboxRule, Get-Recipient e Get-AcceptedDomain. Confira o acesso a esses comandos no tenant. Conta ou tenant divergentes interrompem as consultas do Exchange. Use uma sessão interativa, sem SYSTEM. O parâmetro Stage é interno.
+This mode requires **two sign-ins**, one for Microsoft Graph and one for Exchange Online. Use the same account for both. If the account or tenant differs, the script stops the Exchange queries.
 
-## Como interpretar Report.html
+The report counts internal rules and lists external or unverified destinations separately. Check ambiguous names, contacts and group membership before concluding that mail left the organization.
 
-- **Staff sign-ins to verify** destaca acessos bem-sucedidos com risco Microsoft, indicador de incidente ou sequência preocupante de falhas. Um novo IP ou uma cidade diferente isoladamente ficam fora dos alertas. País e dispositivo inéditos juntos entram em revisão quando há histórico da conta nos sete dias anteriores. Para várias falhas seguidas de sucesso, dispositivo ou IP familiar reduz a prioridade sem apagar outros sinais.
-- **Follow-up actions** mostra ações até duas horas após um sucesso de alta prioridade. O vínculo mais forte exige mesma conta e sessão. Sem sessão, operações sensíveis podem aparecer por proximidade de horário, com vínculo fraco. Um envio comum sem sessão fica de fora. Confirme o resultado, o ID no Purview e a entrega no rastreamento do Exchange.
-- **Office sign-in help** explica o código, o pico de falhas ou desafios e eventual sucesso posterior no mesmo aplicativo, recurso, dispositivo e tipo. Um aplicativo pode repetir pedidos automaticamente. Um prompt do Word pode não aparecer nos logs.
-- **Staff networks** usa localização aproximada do Entra e o número de sistema autônomo (ASN). A tabela local cobre alguns provedores canadenses. Para ASNs desconhecidos, o script consulta RIPEstat e, se necessário, o arquivo público do IPverse no GitHub. Apenas o número da rede é incluído na consulta. Os serviços podem ver o IP de saída do computador que executa o script. Use `-OfflineAsn` para desativar essas consultas. O resultado é reutilizado na mesma execução. Após 30 segundos o script deixa de iniciar novas pesquisas de redes. A contagem por IP considera contas distintas de funcionários com sucesso no período. A tabela mostra apenas o último sucesso por conta e IP, por ordem de conta e horário UTC. Adicione outros em `providers` no monitor.local.json, por exemplo `"providers":{"852":"TELUS"}`. A consulta ASN é independente da geolocalização DB-IP. A rede pode ser móvel ou fixa. VPNs e operadoras podem indicar outra cidade.
-- **Administrators** separa a conta autenticada. Adicione outras contas administrativas em `adminAccounts` como lista de e-mails. Operações rotineiras e volumes de envio ficam fora do painel.
-- **Mail protection** no modo completo mostra a contagem de regras internas selecionadas e separa destinos externos de nomes ambíguos. Um endereço ou nome único de caixa interna pode ser reconhecido. Contatos, grupos e nomes duplicados exigem confirmação. O destino final de redirecionamentos encadeados não é garantido.
-- **Incomplete data** indica falha parcial. Confira permissões e repita com períodos menores se necessário. Mesmo pesquisas concluídas dependem de licença, retenção e atraso de ingestão. Verifique Entra P1/P2 para acesso aos logs e P2 para detalhes de risco. O endpoint de sign-ins beta pode mudar.
+Neither mode changes mailboxes, messages or security policies.
 
-A pasta indicada no terminal contém o relatório, evidências selecionadas em JSON e hashes SHA-256. Mantenha acesso restrito. Exemplo.html usa dados fictícios.
+## Permissions and troubleshooting
 
-[Sign-ins Graph](https://learn.microsoft.com/graph/api/signin-list?view=graph-rest-beta) · [Pesquisa no Purview](https://learn.microsoft.com/graph/api/security-auditcoreroot-post-auditlogqueries?view=graph-rest-1.0) · [Auditoria Exchange](https://learn.microsoft.com/powershell/module/exchangepowershell/search-unifiedauditlog)
+| If you need to… | Check the following |
+| --- | --- |
+| Read sign-ins and directory changes | Delegated `AuditLog.Read.All` permission and an appropriate Microsoft Entra role, such as Reports Reader |
+| Search Exchange audit history in default mode | Delegated `AuditLogsQuery-Exchange.Read.All` permission and access to Microsoft Purview Audit search |
+| Run the full Exchange review | Access to `Search-UnifiedAuditLog`, `Get-Mailbox`, `Get-InboxRule`, `Get-Recipient` and `Get-AcceptedDomain` |
 
-## Origem da localização
+An administrator may need to grant consent. Check the client's Microsoft Entra ID licence requirements for sign-in logs (P1 or P2) and detailed risk information (P2). Retention periods and reporting delays can affect the results.
 
-A coluna **Location source** identifica o Microsoft 365 (Entra ID). A coluna **External IP lookup (manual)** exibe somente anotações locais. Para comparar estimativas, adicione no objeto de monitor.local.json uma propriedade como `"ipLookups":{"192.0.2.1":"Example City (WhatIsMyIPAddress)"}`. A consulta de ASN identifica a rede. Por padrão, a coluna **Public location (DB-IP)** consulta https://api.db-ip.com/v2/free/ por HTTPS com cada IP público exibido, inclusive IPv6. O serviço recebe o IP consultado e vê o IP de saída. O script não envia contas, tokens ou horários dos eventos. Confirme a política de privacidade do cliente e os termos do serviço antes de usar. Para desativar, execute `./GNR-Monitor.ps1 -OfflineGeo`. Adicione `-OfflineAsn` para desativar também consultas de ASN. O script agrupa IPs dos eventos de login antes de construir o HTML, priorizando alertas. Cada IP público distinto sem cache gera no máximo uma requisição por execução. Não agrupa 32 IPs em uma única chamada. O cache geo.local.json guarda os resultados válidos por 24 horas. Proteja esse arquivo, que contém IPs. Entradas expiradas são descartadas na próxima execução online. Limites e indisponibilidade aparecem no relatório. A estimativa atual pode diferir da registrada pelo Entra na data do acesso. As anotações não alteram alertas ou classificações de risco.
+If a search times out or reaches a result limit, retry with a shorter period, such as `-Hours 12`. The script accepts 1 to 168 hours. Use an interactive PowerShell session. The `-Stage` parameter is for internal use.
 
-## Portal Bowes
+## Optional settings
 
-Mantenha Bowes.template.html junto ao script. Depois de gerar Report.html, abra somente esse arquivo no navegador com JavaScript habilitado. Ele funciona offline. Selecione uma conta para ver a linha do tempo em UTC com os acessos e ações correlacionadas. Use a pesquisa, os filtros de atividade, o tema claro ou escuro e Print / PDF para imprimir a seção atual. O HTML contém dados de todas as seções, inclusive as que não estão visíveis. Trate-o como confidencial.
+<details>
+<summary>Adjust the review period and Office filters</summary>
 
-O teto local de segurança é de 500 tentativas diárias por pasta, configurável com `-GeoLimit 100`, por exemplo. O contador geo.quota.local.json muda de dia à meia-noite da Europa Central (Europe/Paris). Isso é uma configuração local e não uma garantia de disponibilidade do serviço. Outros computadores ou aplicações podem compartilhar a cota do provedor. Falhas contam como tentativas. O script pausa novas consultas ao atingir o teto ou receber HTTP 403/429. Não há fallback para HTTP sem criptografia. O painel Data quality mostra as chamadas novas, os acertos de cache e as consultas ignoradas.
+Review the 96 hours ending at a specific UTC time. Limit the Office diagnostics to two employees while keeping the security review tenant-wide.
+
+```powershell
+./GNR-Monitor.ps1 -Hours 96 -EndUtc '2026-05-01T12:00:00Z' -OfficeUPN 'alex@example.org','sam@example.org'
+```
+
+The default threshold is five events in 15 minutes. Use `-Threshold` and `-Minutes` to adjust the settings for repeated sign-in attempts and Office diagnostics.
+
+</details>
+
+<details>
+<summary>Customize the client configuration</summary>
+
+Edit `monitor.local.json` after the first run. Keep the existing `tenant` and `admin` values.
+
+| Setting | What to add |
+| --- | --- |
+| `adminAccounts` | Additional administrator email addresses to display separately |
+| `original` | IP addresses from confirmed incidents |
+| `expanded` | Related IP addresses that may also be shared by legitimate users |
+| `sessions` | Session IDs from previous incidents |
+| `providers` | Network operator names by autonomous system number (ASN) |
+| `ipLookups` | Manual location notes by IP address, including the source |
+
+Use JSON arrays for the first four settings. For example, set `adminAccounts` to `["admin@example.org"]`. Use JSON objects for `providers` and `ipLookups`, such as `{"852":"TELUS"}` and `{"192.0.2.1":"Example City (manual lookup)"}`. Manual notes do not affect risk ratings.
+
+</details>
+
+<details>
+<summary>Manage external lookups and daily limits</summary>
+
+- **IP locations.** The script checks each distinct public sign-in IP address, prioritizing alerts. It reuses successful results from `geo.local.json` for 24 hours. Each uncached address requires at most one HTTPS request per run. Use `-OfflineGeo` to disable these lookups.
+- **Network operators.** The script checks local ASN labels first, then RIPEstat and IPverse for unknown networks. These requests include the ASN. Use `-OfflineAsn` to disable external ASN lookups.
+- **Daily limit.** The script allows 500 DB-IP request attempts per project folder per day by default. Use `-GeoLimit 100` to lower that limit. The local counter in `geo.quota.local.json` resets at midnight in the `Europe/Paris` time zone. Failed attempts count towards the limit.
+- **Service limits.** The provider's quota may differ or be shared with other computers. The script pauses new lookups if it reaches the local limit or receives HTTP 403 or 429. It never falls back to unencrypted HTTP.
+
+External services can see the public IP address of the computer making the request. The script does not send employee names, email addresses, authentication tokens or sign-in times to these services.
+
+</details>
+
+## Protect client data
+
+**Treat the entire report as confidential.** The HTML file contains data from every section, including sections that are not currently visible.
+
+Keep the report, JSON evidence and `SHA256.txt` together in a restricted folder. Protect the local configuration and IP cache as well. Never commit client data to Git.
+
+## Microsoft documentation
+
+- [Microsoft Graph sign-in logs (beta)](https://learn.microsoft.com/graph/api/signin-list?view=graph-rest-beta)
+- [Microsoft Purview audit searches](https://learn.microsoft.com/graph/api/security-auditcoreroot-post-auditlogqueries?view=graph-rest-1.0)
+- [Exchange Online audit log searches](https://learn.microsoft.com/powershell/module/exchangepowershell/search-unifiedauditlog)
