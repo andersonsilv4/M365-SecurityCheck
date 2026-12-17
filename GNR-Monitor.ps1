@@ -11,18 +11,11 @@ param(
 )
 $ErrorActionPreference='Stop'
 $configPath=Join-Path $PSScriptRoot 'monitor.local.json'
-if(!(Test-Path -LiteralPath $configPath)){
- if($Stage -ne 'All'){throw 'Configuração ausente'}
- $tenantId=[guid](Read-Host 'Tenant ID do Microsoft Entra (GUID)')
- $account=(Read-Host 'E-mail administrativo').Trim()
- if($account -notmatch '^[^@ ]+@[^@ ]+$'){throw 'Conta inválida'}
- [ordered]@{tenant=$tenantId.ToString();admin=$account;original=@();expanded=@();sessions=@()} |
-  ConvertTo-Json | Out-File -LiteralPath $configPath -NoClobber
+$config=if(Test-Path -LiteralPath $configPath){
+ Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
 }
-$config=Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-$tenant=([guid]$config.tenant).ToString()
-$admin=$config.admin
-if(!$admin){throw 'Conta ausente'}
+$tenant=$null
+$admin=$null
 $original=@($config.original | Where-Object {$_})
 $expanded=@($config.expanded | Where-Object {$_})
 $sessions=@($config.sessions | Where-Object {$_})
@@ -66,8 +59,23 @@ function GraphRows($path,$filter){
 if($Stage -ne 'All' -and !(Test-Path -LiteralPath $OutputFolder -PathType Container)){throw 'Execute sem -Stage para criar o relatório.'}
 if($Stage -eq 'Graph'){
  Import-Module Microsoft.Graph.Authentication
- Connect-MgGraph -TenantId $tenant -Scopes AuditLog.Read.All -ContextScope Process -NoWelcome -UseDeviceAuthentication
- if((Get-MgContext).TenantId -ne $tenant -or (Get-MgContext).Account -ne $admin){throw 'Conta ou tenant incorreto'}
+ $options=@{}
+ if($config.tenant){$options.TenantId=([guid]$config.tenant).ToString()}
+ Write-Host '1/2 · Microsoft Graph — entre com a conta administrativa do cliente.'
+ Connect-MgGraph @options -Scopes AuditLog.Read.All -ContextScope Process -NoWelcome -UseDeviceAuthentication
+ $context=Get-MgContext
+ $tenant=([guid]$context.TenantId).ToString()
+ $admin=[string]$context.Account
+ if($tenant -eq [guid]::Empty.ToString() -or [string]::IsNullOrWhiteSpace($admin)){throw 'Identidade Graph indisponível'}
+ if(($options.TenantId -and $tenant -ne $options.TenantId) -or ($config.admin -and $admin -ne $config.admin)){
+  throw 'A identidade Graph diverge de monitor.local.json. Coleta interrompida.'
+ }
+ Write-Host "Graph · $admin · tenant $tenant"
+ if(!(Test-Path -LiteralPath $configPath)){
+  [ordered]@{tenant=$tenant;admin=$admin;original=@();expanded=@();sessions=@()} |
+   ConvertTo-Json | Out-File -LiteralPath $configPath -NoClobber
+ }
+ Save Identity ([ordered]@{Tenant=$tenant;Account=$admin})
  foreach($type in 'interactiveUser','nonInteractiveUser','baseline'){
   Collect $type {
    $range="createdDateTime ge $(Iso $start) and createdDateTime le $(Iso $end)"
@@ -95,8 +103,15 @@ if($Stage -eq 'Graph'){
 }
 if($Stage -eq 'Exchange'){
  Import-Module ExchangeOnlineManagement
- Connect-ExchangeOnline -UserPrincipalName $admin -ShowBanner:$false -DisableWAM
- if((Get-ConnectionInformation | Select-Object -First 1).TenantID -ne $tenant){throw 'Tenant Exchange incorreto'}
+ $identity=Get-Content -LiteralPath (Join-Path $OutputFolder Identity.json) -Raw | ConvertFrom-Json
+ if(!$identity.Tenant -or !$identity.Account){throw 'Identidade Graph ausente'}
+ Write-Host "2/2 · Exchange Online — entre com $($identity.Account)."
+ Connect-ExchangeOnline -Device -ShowBanner:$false
+ $connections=@(Get-ConnectionInformation)
+ if($connections.Count -ne 1 -or $connections[0].TenantID -ne $identity.Tenant -or
+    $connections[0].UserPrincipalName -ne $identity.Account){
+  throw 'Conta ou tenant do Exchange diferente do Graph ou indisponível. Consultas do Exchange canceladas.'
+ }
  $queries=@{
   Changes='New-InboxRule','Set-InboxRule','Remove-InboxRule','UpdateInboxRules','Set-Mailbox','Add-MailboxPermission','Add-RecipientPermission','New-TransportRule','Set-TransportRule'
   Sends='Send','SendAs','SendOnBehalf'
@@ -167,6 +182,16 @@ function ReadData($name){
 $exe=Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')
 $partial=$false
 foreach($part in 'Graph','Exchange'){
+ if($part -eq 'Exchange'){
+  $identity=ReadData Identity
+  if(!$identity.Tenant -or !$identity.Account){
+   $partial=$true
+   $coverage.Exchange='Ignorado por falta de identificação no Graph'
+   break
+  }
+  $tenant=$identity.Tenant
+  $admin=$identity.Account
+ }
  & $exe -NoProfile -File $PSCommandPath -Stage $part -Hours $Hours -EndUtc $end.ToString('o') -OutputFolder $OutputFolder
  if($LASTEXITCODE -ne 0){$partial=$true; $coverage[$part]="FALHA ($LASTEXITCODE)"}
  foreach($p in (ReadData $part).PSObject.Properties){

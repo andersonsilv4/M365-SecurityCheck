@@ -1,6 +1,6 @@
 # GNR Monitor · Microsoft 365
 
-Execute no **PowerShell 7.4 ou mais recente** em Windows, Linux ou macOS com suporte aos módulos Microsoft. Use uma pasta privada e uma sessão interativa. Na primeira execução informe o GUID do tenant e o e-mail administrativo. O arquivo monitor.local.json fica fora do Git. Para reaproveitar indicadores antigos, adicione os IPs originais em original, IPs correlacionados em expanded e IDs de sessão em sessions, como listas de strings JSON. As listas começam vazias. Não publique esses dados.
+Execute no **PowerShell 7.4 ou mais recente** em Windows, Linux ou macOS com suporte aos módulos Microsoft. Use uma pasta privada e uma sessão interativa. Na primeira autenticação, o script identifica a conta e o tenant pelo Graph e grava ambos em monitor.local.json para validar as próximas execuções. Uma configuração anterior continua válida. Para trocar de cliente, use outra pasta de projeto com configuração separada. O arquivo monitor.local.json fica fora do Git. Para reaproveitar indicadores antigos, adicione os IPs originais em original, IPs correlacionados em expanded e IDs de sessão em sessions, como listas de strings JSON. As listas começam vazias. Não publique esses dados.
 
 ```powershell
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser -Repository PSGallery
@@ -8,7 +8,7 @@ Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2
 ./GNR-Monitor.ps1 -Hours 48
 ```
 
-Autentique a conta administrativa do original no Graph por código de dispositivo e no Exchange pelo fluxo do módulo. Respeite as políticas do cliente. Não use como SYSTEM ou tarefa sem interação. As consultas são somente leitura. Os módulos rodam em processos separados. Use o modo padrão, pois Stage é interno.
+Use a conta administrativa do cliente nas duas autenticações por código de dispositivo. Use somente os códigos gerados no seu terminal, primeiro pelo Graph e depois pelo Exchange. Se o Graph não identificar a conta, o Exchange não será iniciado. Se a conta ou o tenant divergirem, as consultas do Exchange serão canceladas. O script não grava códigos nem tokens na configuração. Respeite as políticas do cliente. Não use como SYSTEM ou tarefa sem interação. As consultas são somente leitura. Os módulos rodam em processos separados. Use o modo padrão, pois Stage é interno.
 
 O Graph precisa de AuditLog.Read.All delegado com consentimento administrativo e função de leitura de relatórios compatível. Verifique Entra P1/P2 para acesso aos logs e P2 para detalhes de risco. No Exchange, confira acesso a Search-UnifiedAuditLog (View-Only Audit Logs ou Audit Logs), Get-Mailbox, Get-InboxRule e Get-AcceptedDomain no escopo do tenant. Auditoria, eventos disponíveis e retenção variam com a licença e as configurações. O endpoint de sign-ins beta pode mudar.
 
