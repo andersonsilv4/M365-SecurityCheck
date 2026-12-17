@@ -497,6 +497,11 @@ foreach($entry in $events){
  if(!$staffIPs[$entry.IP]){$staffIPs[$entry.IP]=@{}}
  $staffIPs[$entry.IP][$entry.User]=$true
 }
+# Optional, manually recorded lookup results never affect sign-in risk.
+$ipNotes=@{}
+foreach($property in $config.ipLookups.PSObject.Properties){
+ if($property.Name -and $property.Value -is [string]){$ipNotes[$property.Name]=$property.Value}
+}
 function AccessRows($items){
  foreach($e in $items){
   $s=$e.Source
@@ -508,7 +513,10 @@ function AccessRows($items){
   $what=if($e.Reasons.Count){$e.Reasons -join ' / '}else{ExplainCode $e.Code}
   if($e.Reasons.Count -and $e.Result -ne 'Success'){$what+=" $(ExplainCode $e.Code)"}
   [pscustomobject]@{Account=$e.User;UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
-   Location=($place ? $place : 'Unknown');Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
+   Location=($place ? $place : 'Unknown')
+   'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
+   'External IP lookup (manual)'=($ipNotes[[string]$e.IP] ?? 'Not recorded')
+   Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}
  }
 }
@@ -559,7 +567,7 @@ $(if($FullExchange){
  if($forward.Count){Table 'Mailbox forwarding to check' ($forward | Where-Object Mailbox -NotIn $admins)}
 })
 $(if($officeRows.Count){"<h2>Office sign-in help</h2><p>One prompt can trigger several automatic retries. These are requests recorded by Microsoft. They cannot establish how often someone typed a password, which Office program asked, or whether activation failed.</p>";Table 'Repeated requests' $officeRows})
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. City estimates come from Microsoft. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
+<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. Location is the Microsoft Entra estimate at sign-in. External estimates are supplied manually. Different cities for one IP do not establish travel or physical presence. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
 <details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p>$(Table 'Changes to verify' $staffChanges)</details>
 <details><summary>Administrators · $($adminAlerts.Count) sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
 $(Table 'Administrator sign-ins' (AccessRows $adminAlerts))

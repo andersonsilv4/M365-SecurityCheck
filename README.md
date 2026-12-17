@@ -33,3 +33,7 @@ Esse modo usa duas autenticações independentes, Graph e Exchange Online. Ele s
 A pasta indicada no terminal contém o relatório, evidências selecionadas em JSON e hashes SHA-256. Mantenha acesso restrito. Exemplo.html usa dados fictícios.
 
 [Sign-ins Graph](https://learn.microsoft.com/graph/api/signin-list?view=graph-rest-beta) · [Pesquisa no Purview](https://learn.microsoft.com/graph/api/security-auditcoreroot-post-auditlogqueries?view=graph-rest-1.0) · [Auditoria Exchange](https://learn.microsoft.com/powershell/module/exchangepowershell/search-unifiedauditlog)
+
+## Origem da localização
+
+A coluna **Location source** identifica o Microsoft 365 (Entra ID). A coluna **External IP lookup (manual)** exibe somente anotações locais. Para comparar estimativas, adicione no objeto de monitor.local.json uma propriedade como `"ipLookups":{"192.0.2.1":"Example City (WhatIsMyIPAddress)"}`. A consulta de ASN identifica a rede. O script não envia IPs de funcionários a sites de localização. As anotações não alteram alertas ou classificações de risco.
