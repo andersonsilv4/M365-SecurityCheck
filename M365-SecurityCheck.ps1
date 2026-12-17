@@ -535,7 +535,7 @@ $success=@($events | Where-Object Result -eq Success).Count
 $unknown=@($events | Where-Object Result -eq Unknown).Count
 function ExplainCode($code){
  switch([string]$code){
-  '50173' {'Microsoft revoked the previous sign-in grant. Check for a password reset or session revocation. If access is still expected, sign in again on the affected device.'}
+  '50173' {'Microsoft revoked the session the app tried to reuse. Ask if the password was reset or an admin signed the user out. If this is a trusted device, have the user sign in again.'}
   '50057' {'The account is disabled. Check whether an old profile is still trying to connect. Confirm the account status before taking action.'}
   '50140' {'Microsoft asked whether to stay signed in. This can be a normal sign-in prompt.'}
   '50199' {'Microsoft asked the user to confirm the app. Check whether the prompt was expected.'}
