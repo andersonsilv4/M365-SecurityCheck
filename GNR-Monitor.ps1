@@ -11,6 +11,7 @@ param(
  [switch]$FullExchange,
  [switch]$OfflineAsn,
  [switch]$OfflineGeo,
+ [ValidateSet('DB-IP','MaxMind')][string]$GeoProvider='DB-IP',
  [ValidateRange(0,10000)][int]$GeoLimit=500,
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
@@ -457,6 +458,7 @@ $success=@($events | Where-Object Result -eq Success).Count
 $unknown=@($events | Where-Object Result -eq Unknown).Count
 function ExplainCode($code){
  switch([string]$code){
+  '65002' {'This Microsoft app lacks the required preauthorization to access another service. Check the app and resource in Entra.'}
   '50126' {'The username or password was rejected. Check for a saved old password.'}
   '50053' {'Microsoft locked the account or blocked the source. Check the failure reason.'}
   '500121' {'Multi-factor authentication failed. Ask whether the user rejected an unexpected prompt.'}
@@ -518,7 +520,7 @@ foreach($property in $config.ipLookups.PSObject.Properties){
 function ReserveGeoRequest {
  $clock=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetimeoffset]::UtcNow,'Europe/Paris')
  $today=$clock.ToString('yyyy-MM-dd')
- $quotaPath=Join-Path $PSScriptRoot 'geo.quota.local.json'
+ $quotaPath=Join-Path $PSScriptRoot "$geoPrefix.quota.local.json"
  $lock=$null
  try{
   $lock=[IO.File]::Open("$quotaPath.lock",'OpenOrCreate','ReadWrite','None')
@@ -535,14 +537,21 @@ function ReserveGeoRequest {
   [IO.File]::Move("$quotaPath.tmp.json",$quotaPath,$true)
   return $true
  }catch{
-  Write-Warning 'Contador de consultas DB-IP indisponível. Consultas suspensas.'
+  Write-Warning 'Contador de consultas de localização indisponível. Consultas suspensas.'
   return $false
  }finally{if($lock){$lock.Dispose()}}
 }
 $geoCache=@{}
 $geoState=@{Paused=$false;Today=$null;DailyLimit=$GeoLimit;Calls=0;Reused=0;Skipped=0;Unavailable=0}
 $diskCache=@{}
-$cachePath=Join-Path $PSScriptRoot 'geo.local.json'
+$geoPrefix=if($GeoProvider -eq 'MaxMind'){'geo.maxmind'}else{'geo'}
+$cachePath=Join-Path $PSScriptRoot "$geoPrefix.local.json"
+$geoAuth=@{}
+if(!$OfflineGeo -and $GeoProvider -eq 'MaxMind'){
+ $geoAuth.Authentication='Basic'
+ $geoAuth.Credential=Get-Credential -Message 'MaxMind GeoLite City: enter the account ID as the username and the licence key as the password.'
+ if(!$geoAuth.Credential){throw 'MaxMind credentials are required for this provider.'}
+}
 if(!$OfflineGeo -and (Test-Path -LiteralPath $cachePath)){
  try{
   $previous=Get-Content -Raw -LiteralPath $cachePath | ConvertFrom-Json -AsHashtable
@@ -552,9 +561,9 @@ if(!$OfflineGeo -and (Test-Path -LiteralPath $cachePath)){
     $diskCache[$entry.Key]=$entry.Value
    }
   }
- }catch{Write-Warning 'Cache DB-IP ilegível. Os resultados serão renovados.'}
+ }catch{Write-Warning 'Cache de localização ilegível. Os resultados serão renovados.'}
 }
-if(!$OfflineGeo){Write-Host 'Geolocalização pública via DB-IP · use -OfflineGeo para não enviar IPs.'}
+if(!$OfflineGeo){Write-Host "IP location provider · $GeoProvider · -OfflineGeo disables lookups."}
 function PublicLocation([string]$address){
  if($OfflineGeo){return 'Disabled'}
  $ip=$null
@@ -583,17 +592,30 @@ function PublicLocation([string]$address){
  $geoState.Calls++
  $geoCache[$key]='Unavailable'
  try{
-  $result=Invoke-RestMethod -Uri "https://api.db-ip.com/v2/free/$key" -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
-  if($result.errorCode -eq 'OVER_QUERY_LIMIT'){$geoState.Paused=$true}
-  if($result.ipAddress -and $ip.Equals([ipaddress]$result.ipAddress)){
-   $parts=@($result.city,$result.stateProv,$result.countryCode) | Where-Object {$_ -is [string] -and $_.Trim() -and $_.Length -le 120}
-   if($parts){
-    $geoCache[$key]=$parts -join ', '
-    $diskCache[$key]=@{At=[datetimeoffset]::UtcNow.ToUnixTimeSeconds();Place=$geoCache[$key]}
+  $parts=@()
+  $radius=$null
+  if($GeoProvider -eq 'MaxMind'){
+   $result=Invoke-RestMethod @geoAuth -Uri "https://geolite.info/geoip/v2.1/city/$key" -TimeoutSec 5 -MaximumRedirection 0 -ErrorAction Stop
+   if($result.traits.ip_address -and $ip.Equals([ipaddress]$result.traits.ip_address)){
+    $region=if($result.subdivisions){$result.subdivisions[-1].names.en}
+    $parts=@($result.city.names.en,$region,$result.country.iso_code)
+    $radius=$result.location.accuracy_radius
+   }
+  }else{
+   $result=Invoke-RestMethod -Uri "https://api.db-ip.com/v2/free/$key" -TimeoutSec 4 -MaximumRedirection 0 -ErrorAction Stop
+   if($result.errorCode -eq 'OVER_QUERY_LIMIT'){$geoState.Paused=$true}
+   if($result.ipAddress -and $ip.Equals([ipaddress]$result.ipAddress)){
+    $parts=@($result.city,$result.stateProv,$result.countryCode)
    }
   }
+  $valid=@($parts | Where-Object {$_ -is [string] -and $_.Trim() -and $_.Length -le 120})
+  if($valid.Count){
+   $geoCache[$key]=$valid -join ', '
+   if($radius){$geoCache[$key]+=" (accuracy radius: $radius km)"}
+   $diskCache[$key]=@{At=[datetimeoffset]::UtcNow.ToUnixTimeSeconds();Place=$geoCache[$key]}
+  }
  }catch{
-  if([int]$_.Exception.Response.StatusCode -in 403,429){$geoState.Paused=$true}
+  if([int]$_.Exception.Response.StatusCode -in 401,403,429){$geoState.Paused=$true}
  }
  if($geoCache[$key] -eq 'Unavailable'){
   $geoState.Unavailable++
@@ -629,7 +651,7 @@ function AccessRows($items){
   [pscustomobject]@{Account=$e.User;Priority=$e.Priority;Admin=($e.User -in $admins);UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
    Location=($place ? $place : 'Unknown')
    'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
-   'Public location (DB-IP)'=$places[[string]$e.IP]
+   "Public location ($GeoProvider)"=$places[[string]$e.IP]
    'External IP lookup (manual)'=($ipNotes[[string]$e.IP] ?? 'Not recorded')
    Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}
@@ -669,7 +691,7 @@ $view=[ordered]@{
  rules=$staffRules;adminRules=$adminRules;forward=@($forward | Where-Object Mailbox -NotIn $admins)
  adminForward=@($forward | Where-Object Mailbox -In $admins)
  sources=@(foreach($k in $coverage.Keys){[pscustomobject]@{Source=$k;Status=$coverage[$k]}})
- geo=$geoState;offline=[bool]$OfflineGeo
+ provider=$GeoProvider;geo=$geoState;offline=[bool]$OfflineGeo
 }
 # Escape angle brackets before embedding untrusted log text in an inert JSON block.
 $json=ConvertTo-Json -InputObject $view -Depth 16 -Compress -EscapeHandling EscapeHtml

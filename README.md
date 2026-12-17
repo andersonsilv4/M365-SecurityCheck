@@ -35,7 +35,7 @@ The script detects the tenant and account automatically. On the first run, it sa
 
 The script uses the Microsoft Entra organization display name, for example `Contoso Canada-Report.html`. It replaces unsupported filename characters and uses the tenant ID if the name is unavailable. A successful run refreshes the same tenant's report. If another tenant has the same name, the script appends the tenant ID. A partial run keeps an existing report intact and writes the partial report to the evidence folder instead.
 
-Use `-ReportFolder` to choose a different destination. Make sure only authorized staff can access it. The report works offline in a browser with JavaScript enabled. Select an employee's account to see their timeline. All times are in UTC.
+Use `-ReportFolder` to choose a different destination. Make sure only authorized staff can access it. The report works offline in a browser with JavaScript enabled. Select an employee in the account list to see the 20 most recent events. Select a sign-in or network row to open that specific event. Choose **Show all events** to expand the timeline. All times are in UTC.
 
 ## What to check first
 
@@ -146,6 +146,20 @@ External services can see the public IP address of the computer making the reque
 **Treat the entire report as confidential.** The HTML file contains data from every section, including sections that are not currently visible.
 
 Each run stores JSON evidence and `SHA256.txt` in a separate temporary folder under the system temporary directory (`%TEMP%` on Windows). The terminal displays the path. The system may delete temporary files. For investigations, use `-OutputFolder` to specify a new, restricted evidence folder and archive a copy of the HTML report before the next run. Protect the local configuration and IP cache as well. Never commit client data to Git.
+
+## Comparing IP locations
+
+The overview shows a specific employee only when a review signal merits attention. Otherwise, the network card summarizes shared IPs. Open **Networks**, select an account and use **Check IP on WhatIsMyIPAddress** for a manual cross-check. Clicking the link sends that IP to the external site. The script does not scrape the site.
+
+DB-IP remains the default. To use [MaxMind GeoLite City](https://dev.maxmind.com/geoip/docs/web-services/) instead, run the following command.
+
+```powershell
+./GNR-Monitor.ps1 -Hours 48 -GeoProvider MaxMind
+```
+
+Enter your MaxMind account ID and licence key at the local credential prompt. The script uses HTTPS and separate caches and counters for each provider. Check your account quota and the client's data sharing policy first. The optional accuracy radius is in kilometres. It describes uncertainty around an estimated network location. It cannot verify a person's physical location.
+
+For office networks, check the firewall's public WAN address at the time of the event. Record verified locations in `ipLookups`. A shared address or a familiar city alone cannot establish that a sign-in was legitimate.
 
 ## Microsoft documentation
 
