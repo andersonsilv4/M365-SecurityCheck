@@ -10,6 +10,7 @@ param(
  [switch]$FullExchange,
  [switch]$OfflineAsn,
  [switch]$OfflineGeo,
+ [ValidateRange(0,10000)][int]$GeoLimit=500,
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
 $ErrorActionPreference='Stop'
@@ -344,7 +345,7 @@ foreach($e in $events){
   if($country -and $device -and !$known["$u|$country"] -and !$known["$u|$device"]){
    Flag $e 2 'Both country and device are new for this account over seven days. Check travel and VPN use.'
   }elseif($e.IP -and !$known["$u|$($e.IP)"]){
-   Flag $e 3 'New IP only. Network changes are common.'
+   Flag $e 3 'IP absent from recent sign-ins.'
   }
  }
  if(!$failures[$u]){$failures[$u]=[Collections.Generic.Queue[object]]::new()}
@@ -439,13 +440,6 @@ $alerts=@($events | Where-Object Priority -lt 3 | Sort-Object Priority,@{Express
 $high=@($alerts | Where-Object Priority -eq 1).Count
 $success=@($events | Where-Object Result -eq Success).Count
 $unknown=@($events | Where-Object Result -eq Unknown).Count
-function EncodeHtml($value){[Net.WebUtility]::HtmlEncode([string]$value)}
-function Table($title,$rows){
- $rows=@($rows | Where-Object {$null -ne $_})
- $html="<h2>$(EncodeHtml $title) <small>$($rows.Count)</small></h2>"
- if(!$rows.Count){return "$html<p>No matching records in the available data.</p>"}
- $html+'<div class="scroll">'+(($rows | ConvertTo-Html -Fragment) -join [Environment]::NewLine)+'</div>'
-}
 function ExplainCode($code){
  switch([string]$code){
   '50126' {'The username or password was rejected. Check for a saved old password.'}
@@ -504,8 +498,47 @@ foreach($property in $config.ipLookups.PSObject.Properties){
  if($property.Name -and $property.Value -is [string]){$ipNotes[$property.Name]=$property.Value}
 }
 # Public geolocation is separate from authentication and risk classification.
+# Reserve requests before sending them, including failed attempts. This counter
+# covers only processes sharing this local folder, not the entire office NAT.
+function ReserveGeoRequest {
+ $clock=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([datetimeoffset]::UtcNow,'Europe/Paris')
+ $today=$clock.ToString('yyyy-MM-dd')
+ $quotaPath=Join-Path $PSScriptRoot 'geo.quota.local.json'
+ $lock=$null
+ try{
+  $lock=[IO.File]::Open("$quotaPath.lock",'OpenOrCreate','ReadWrite','None')
+  $used=0
+  if(Test-Path -LiteralPath $quotaPath){
+   $record=Get-Content -LiteralPath $quotaPath -Raw | ConvertFrom-Json
+   if(!$record.Day -or $null -eq $record.Used){throw 'Invalid counter'}
+   if($record.Day -eq $today){$used=[int]$record.Used}
+  }
+  $geoState.Today=$used
+  if($used -ge $GeoLimit){return $false}
+  $geoState.Today++
+  @{Day=$today;Used=$geoState.Today} | ConvertTo-Json -Compress | Set-Content -LiteralPath "$quotaPath.tmp.json"
+  [IO.File]::Move("$quotaPath.tmp.json",$quotaPath,$true)
+  return $true
+ }catch{
+  Write-Warning 'Contador de consultas DB-IP indisponível. Consultas suspensas.'
+  return $false
+ }finally{if($lock){$lock.Dispose()}}
+}
 $geoCache=@{}
-$geoState=@{Paused=$false;Calls=0}
+$geoState=@{Paused=$false;Today=$null;DailyLimit=$GeoLimit;Calls=0;Reused=0;Skipped=0;Unavailable=0}
+$diskCache=@{}
+$cachePath=Join-Path $PSScriptRoot 'geo.local.json'
+if(!$OfflineGeo -and (Test-Path -LiteralPath $cachePath)){
+ try{
+  $previous=Get-Content -Raw -LiteralPath $cachePath | ConvertFrom-Json -AsHashtable
+  $now=[datetimeoffset]::UtcNow.ToUnixTimeSeconds()
+  foreach($entry in $previous.GetEnumerator()){
+   if($entry.Value.At -gt ($now-86400) -and $entry.Value.At -le $now -and $entry.Value.Place -is [string]){
+    $diskCache[$entry.Key]=$entry.Value
+   }
+  }
+ }catch{Write-Warning 'Cache DB-IP ilegível. Os resultados serão renovados.'}
+}
 if(!$OfflineGeo){Write-Host 'Geolocalização pública via DB-IP · use -OfflineGeo para não enviar IPs.'}
 function PublicLocation([string]$address){
  if($OfflineGeo){return 'Disabled'}
@@ -521,7 +554,17 @@ function PublicLocation([string]$address){
   return 'Non-public IP'
  }
  if($geoCache.ContainsKey($key)){return $geoCache[$key]}
- if($geoState.Paused -or $geoState.Calls -ge 100){return 'Lookup limit reached'}
+ if($diskCache.Contains($key)){
+  $geoState.Reused++
+  $geoCache[$key]=$diskCache[$key].Place
+  return $geoCache[$key]
+ }
+ if($geoState.Paused -or !(ReserveGeoRequest)){
+  $geoState.Paused=$true
+  $geoState.Skipped++
+  $geoCache[$key]='Lookup paused or limit reached'
+  return $geoCache[$key]
+ }
  $geoState.Calls++
  $geoCache[$key]='Unavailable'
  try{
@@ -529,13 +572,35 @@ function PublicLocation([string]$address){
   if($result.errorCode -eq 'OVER_QUERY_LIMIT'){$geoState.Paused=$true}
   if($result.ipAddress -and $ip.Equals([ipaddress]$result.ipAddress)){
    $parts=@($result.city,$result.stateProv,$result.countryCode) | Where-Object {$_ -is [string] -and $_.Trim() -and $_.Length -le 120}
-   if($parts){$geoCache[$key]=$parts -join ', '}
+   if($parts){
+    $geoCache[$key]=$parts -join ', '
+    $diskCache[$key]=@{At=[datetimeoffset]::UtcNow.ToUnixTimeSeconds();Place=$geoCache[$key]}
+   }
   }
  }catch{
   if([int]$_.Exception.Response.StatusCode -in 403,429){$geoState.Paused=$true}
  }
+ if($geoCache[$key] -eq 'Unavailable'){
+  $geoState.Unavailable++
+  if($geoState.Unavailable -ge 3 -and $geoState.Unavailable -eq $geoState.Calls){$geoState.Paused=$true}
+ }
  return $geoCache[$key]
 }
+# Resolve high-priority addresses first. All report views use this same snapshot.
+$places=@{}
+foreach($event in ($alerts+$events)){
+ $address=[string]$event.IP
+ if(!$places.ContainsKey($address)){$places[$address]=PublicLocation $address}
+}
+if(!$OfflineGeo -and ($diskCache.Count -or (Test-Path -LiteralPath $cachePath))){
+ try{
+  $tempCache="$cachePath.$([guid]::NewGuid()).json"
+  $diskCache | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $tempCache
+  if(!$IsWindows){[IO.File]::SetUnixFileMode($tempCache,[IO.UnixFileMode]'UserRead,UserWrite')}
+  [IO.File]::Move($tempCache,$cachePath,$true)
+ }catch{Write-Warning 'Não foi possível salvar o cache de localização.'}
+}
+$lookupBudget.Restart()
 function AccessRows($items){
  foreach($e in $items){
   $s=$e.Source
@@ -544,12 +609,12 @@ function AccessRows($items){
   $shared=if($e.IP -and $staffIPs[$e.IP]){$staffIPs[$e.IP].Count}
   $network=if(!$asn -or $asn -eq '0'){'Unknown'}elseif($provider){"$provider (AS$asn)"}else{"AS$asn (operator unknown)"}
   $place=(@($s.location.city,$s.location.state,$s.location.countryOrRegion) | Where-Object {$_}) -join ', '
-  $what=if($e.Reasons.Count){$e.Reasons -join ' / '}else{ExplainCode $e.Code}
+  $what=if($e.Reasons.Count){($e.Reasons | Sort-Object {$_ -like 'IP absent*'}) -join ' / '}else{ExplainCode $e.Code}
   if($e.Reasons.Count -and $e.Result -ne 'Success'){$what+=" $(ExplainCode $e.Code)"}
-  [pscustomobject]@{Account=$e.User;UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
+  [pscustomobject]@{Account=$e.User;Priority=$e.Priority;Admin=($e.User -in $admins);UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
    Location=($place ? $place : 'Unknown')
    'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
-   'Public location (DB-IP)'=(PublicLocation $e.IP)
+   'Public location (DB-IP)'=$places[[string]$e.IP]
    'External IP lookup (manual)'=($ipNotes[[string]$e.IP] ?? 'Not recorded')
    Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}
@@ -574,47 +639,23 @@ $staffRules=@($rules | Where-Object {$_.Scope -ne 'Internal' -and $_.Mailbox -no
 $forward=@(ReadData Forwarding)
 $adminRules=@($rules | Where-Object {$_.Mailbox -in $admins -and $_.Scope -ne 'Internal'})
 $state=$partial ? 'INCOMPLETE DATA' : 'SEARCHES COMPLETED'
-$color=$partial ? '#ffb75e' : '#71e6ca'
 $headline=if($priority.Count){'Verify successful sign-ins with staff now'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
-$warning=if($partial){"<article>Missing or incomplete sources · $(EncodeHtml $missing). Check permissions and retry. Results below may be incomplete. If MailAudit failed, check Purview audit roles and the AuditLogsQuery-Exchange.Read.All permission or use -FullExchange.</article>"}
 $mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
-$networkEvents=@($events | Where-Object {$_.User -notin $admins -and $_.Result -eq 'Success'} | Group-Object User,IP | ForEach-Object {$_.Group[-1]} | Sort-Object User,Time)
-$html=@"
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Microsoft 365 access review</title>
-<style>
-body{margin:0;background:#f1f5fa;color:#162f45;font:15px/1.5 system-ui}header,main{padding:26px 5%}header{background:#102d45;color:white}h1{margin:8px 0}b{color:$color;letter-spacing:1px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}article,.scroll,details{background:white;border-radius:10px;padding:14px;box-shadow:0 2px 5px #17334a12}strong{display:block;font-size:32px}article:first-child{border-top:4px solid #cd4651}h2{font-size:19px;margin:26px 0 8px}small{background:#dce7f2;border-radius:20px;padding:2px 10px}.scroll{overflow:auto;max-height:480px;padding:0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:10px;text-align:left;min-width:80px;max-width:340px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#234660;color:white}tr:nth-child(odd){background:#f6f9fc}details{margin:16px 0;min-width:0}summary{cursor:pointer;font-weight:bold}p{color:#445d73}@media print{.scroll{max-height:none;overflow:visible}table{font-size:8px}td,th{min-width:0;padding:2px}}
-td:nth-child(4){min-width:230px}article:first-child{border-color:#247c89}article{border-left:4px solid #db9b3f}summary{color:#164765}
-</style><header><b>$state</b> &nbsp; / &nbsp; MICROSOFT 365
-<h1>$headline</h1>$(Iso $start) → $(Iso $end) · UTC</header><main>
-$warning
-<section><article><strong>$($priority.Count)</strong>Staff sign-ins to verify</article><article><strong>$($review.Count)</strong>Other staff events to review</article><article><strong>$($staffLinks.Count)</strong>Follow-up actions</article></section>
-<p>Check the time, app and device with the employee through a trusted channel. If they deny access, escalate to security and preserve the event IDs. These signals alone cannot establish who signed in.</p>
-$(if($priority.Count){Table 'Successful sign-ins to verify' (AccessRows $priority)})
-$(if($staffLinks.Count){"<p>Check the message trace and audit ID. A shared session strengthens the link. Timing alone cannot identify the sender or prove delivery.</p>"; Table 'Actions within two hours of a high-priority sign-in' $staffLinks})
-$(if($review.Count){Table 'Other staff events · check the outcome before escalating' (AccessRows $review)})
-<h2>Mail protection</h2><p>$mode</p>
-$(if($FullExchange){
- Table 'External destinations' (@($staffRules | Where-Object Scope -eq External))
- if($staffRules.Scope -contains 'Unverified'){'<p>Some names could not be matched to a unique mailbox. Check aliases, contacts and group membership before treating them as external.</p>';Table 'Recipients to confirm' ($staffRules | Where-Object Scope -eq Unverified)}
- if($forward.Count){Table 'Mailbox forwarding to check' ($forward | Where-Object Mailbox -NotIn $admins)}
-})
-$(if($officeRows.Count){"<h2>Office sign-in help</h2><p>One prompt can trigger several automatic retries. These are requests recorded by Microsoft. They cannot establish how often someone typed a password, which Office program asked, or whether activation failed.</p>";Table 'Repeated requests' $officeRows})
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. Location is the Microsoft Entra estimate at sign-in. DB-IP estimates are retrieved at report time. Manual notes are shown separately. Different cities for one IP do not establish travel or physical presence. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
-<details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p>$(Table 'Changes to verify' $staffChanges)</details>
-<details><summary>Administrators · $($adminAlerts.Count) sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
-$(Table 'Administrator sign-ins' (AccessRows $adminAlerts))
-$(if($adminLinks.Count){Table 'Follow-up actions' $adminLinks})
-$(if($adminRules.Count){Table 'Administrator rules' $adminRules})
-$(Table 'Administrator forwarding' ($forward | Where-Object Mailbox -In $admins))
-$(Table 'Sensitive directory activity' ($directory | Where-Object {$_.Actor -in $admins -and $_.Activity -match 'consent|credential|role member|permission grant|policy'}))</details>
-<details><summary>Technical details and data limitations</summary><p>Retention, permissions, licensing and reporting delays affect results. Empty data cannot rule out compromise. Blank fields were unavailable. See the local JSON evidence for raw identifiers and authentication steps.</p>
-$(Table 'Sources' $(foreach($k in $coverage.Keys){[pscustomobject]@{Source=$k;Status=$coverage[$k]}}))</details>
-<p>Public IP estimates · <a href="https://db-ip.com/" rel="noreferrer">IP Geolocation by DB-IP</a> · $($geoState.Calls) requests. Estimates do not affect risk ratings.</p>
-</main></html>
-"@
+$view=[ordered]@{
+ start=(Iso $start);end=(Iso $end);status=$state;missing=$missing;headline=$headline;mode=$mode
+ events=@(AccessRows $events);links=$staffLinks;adminLinks=$adminLinks;office=$officeRows
+ changes=$staffChanges;adminChanges=@($directory | Where-Object {$_.Actor -in $admins})
+ rules=$staffRules;adminRules=$adminRules;forward=@($forward | Where-Object Mailbox -NotIn $admins)
+ adminForward=@($forward | Where-Object Mailbox -In $admins)
+ sources=@(foreach($k in $coverage.Keys){[pscustomobject]@{Source=$k;Status=$coverage[$k]}})
+ geo=$geoState;offline=[bool]$OfflineGeo
+}
+# Escape angle brackets before embedding untrusted log text in an inert JSON block.
+$json=ConvertTo-Json -InputObject $view -Depth 16 -Compress -EscapeHandling EscapeHtml
+$nonce=[guid]::NewGuid().ToString('N')
+$template=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Bowes.template.html') -Raw
+$html=$template.Replace('@@NONCE@@',$nonce).Replace('@@DATA@@',$json)
 $path=Join-Path $OutputFolder Report.html
 Set-Content -LiteralPath $path -Value $html
 Save Summary ([ordered]@{Tenant=$tenant;Start=(Iso $start);End=(Iso $end);Coverage=$coverage;Status=$state;Threshold=$Threshold;Minutes=$Minutes;High=$high;Links=$links;Office=$patterns})

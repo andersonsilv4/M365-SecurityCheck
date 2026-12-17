@@ -1,57 +1,129 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Microsoft 365 access review</title>
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-5e923f3715c14a44b12bf27614929603'; base-uri 'none'; form-action 'none'">
+<title>Bowes IT Solutions | Microsoft 365 security review</title>
 <style>
-body{margin:0;background:#f1f5fa;color:#162f45;font:15px/1.5 system-ui}header,main{padding:26px 5%}header{background:#102d45;color:white}h1{margin:8px 0}b{color:#71e6ca;letter-spacing:1px}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px}article,.scroll,details{background:white;border-radius:10px;padding:14px;box-shadow:0 2px 5px #17334a12}strong{display:block;font-size:32px}article:first-child{border-top:4px solid #cd4651}h2{font-size:19px;margin:26px 0 8px}small{background:#dce7f2;border-radius:20px;padding:2px 10px}.scroll{overflow:auto;max-height:480px;padding:0}table{border-collapse:collapse;width:100%;font-size:13px}td,th{padding:10px;text-align:left;min-width:80px;max-width:340px;overflow-wrap:anywhere}th{position:sticky;top:0;background:#234660;color:white}tr:nth-child(odd){background:#f6f9fc}details{margin:16px 0;min-width:0}summary{cursor:pointer;font-weight:bold}p{color:#445d73}@media print{.scroll{max-height:none;overflow:visible}table{font-size:8px}td,th{min-width:0;padding:2px}}
-td:nth-child(4){min-width:230px}article:first-child{border-color:#247c89}article{border-left:4px solid #db9b3f}summary{color:#164765}
-</style><header><b>DEMO · SYNTHETIC DATA</b> &nbsp; / &nbsp; MICROSOFT 365
-<h1>Verify successful sign-ins with staff now</h1>2026-04-29T11:00:00Z → 2026-05-01T11:00:00Z · UTC</header><main>
-
-<section><article><strong>1</strong>Staff sign-ins to verify</article><article><strong>1</strong>Other staff events to review</article><article><strong>1</strong>Follow-up actions</article></section>
-<p>Check the time, app and device with the employee through a trusted channel. If they deny access, escalate to security and preserve the event IDs. These signals alone cannot establish who signed in.</p>
-<h2>Successful sign-ins to verify <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Location source</th><th>Public location (DB-IP)</th><th>External IP lookup (manual)</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Microsoft 365 (Entra ID)</td><td>Non-public IP</td><td>Another City (WhatIsMyIPAddress)</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.6</td><td>1</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
-</table></div>
-<p>Check the message trace and audit ID. A shared session strengthens the link. Timing alone cannot identify the sender or prove delivery.</p> <h2>Actions within two hours of a high-priority sign-in <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>LoginUTC</th><th>Reason</th><th>Evidence</th><th>Action</th><th>Result</th><th>ActionUTC</th><th>Mailbox</th><th>ID</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Same account and session</td><td>Mailbox send operation</td><td>Succeeded</td><td>2026-05-01T10:08:00Z</td><td></td><td>mail</td></tr>
-</table></div>
-<h2>Other staff events &#183; check the outcome before escalating <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Location source</th><th>Public location (DB-IP)</th><th>External IP lookup (manual)</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:05:00Z</td><td>Failed</td><td>5 password, lockout or MFA failures in 15 min The username or password was rejected. Check for a saved old password.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Microsoft 365 (Entra ID)</td><td>Non-public IP</td><td>Not recorded</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.5</td><td></td><td></td><td>Interactive</td><td>50126</td><td>demo-5</td></tr>
-</table></div>
-<h2>Mail protection</h2><p>Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.</p>
-
-<h2>Office sign-in help</h2><p>One prompt can trigger several automatic retries. These are requests recorded by Microsoft. They cannot establish how often someone typed a password, which Office program asked, or whether activation failed.</p> <h2>Repeated requests <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>Application</th><th>Activity</th><th>Observation</th><th>Explanation</th><th>FollowUp</th></tr>
-<tr><td>ana@example.org</td><td>Microsoft Office</td><td>Interactive</td><td>5 unsuccessful requests or challenges in 15 min ending 2026-05-01T10:05:00Z</td><td>50126 &#183; The username or password was rejected. Check for a saved old password.</td><td>Access succeeded at 2026-05-01T10:06:00Z. Ask if prompts continued.</td></tr>
-</table></div>
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. Location is the Microsoft Entra estimate at sign-in. DB-IP estimates are retrieved at report time. Manual notes are shown separately. Different cities for one IP do not establish travel or physical presence. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p><h2>Network history <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Location source</th><th>Public location (DB-IP)</th><th>External IP lookup (manual)</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Microsoft 365 (Entra ID)</td><td>Non-public IP</td><td>Another City (WhatIsMyIPAddress)</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.6</td><td>1</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
-</table></div></details>
-<details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p><h2>Changes to verify <small>0</small></h2><p>No matching records in the available data.</p></details>
-<details><summary>Administrators · 0 sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
-<h2>Administrator sign-ins <small>0</small></h2><p>No matching records in the available data.</p>
-
-
-<h2>Administrator forwarding <small>0</small></h2><p>No matching records in the available data.</p>
-<h2>Sensitive directory activity <small>0</small></h2><p>No matching records in the available data.</p></details>
-<details><summary>Technical details and data limitations</summary><p>Retention, permissions, licensing and reporting delays affect results. Empty data cannot rule out compromise. Blank fields were unavailable. See the local JSON evidence for raw identifiers and authentication steps.</p>
-<h2>Sources <small>5</small></h2><div class="scroll"><table>
-<colgroup><col/><col/></colgroup>
-<tr><th>Source</th><th>Status</th></tr>
-<tr><td>interactiveUser</td><td>OK &#183; 6</td></tr>
-<tr><td>nonInteractiveUser</td><td>OK &#183; 0</td></tr>
-<tr><td>baseline</td><td>OK &#183; 1</td></tr>
-<tr><td>Directory</td><td>OK &#183; 0</td></tr>
-<tr><td>MailAudit</td><td>OK &#183; 1</td></tr>
-</table></div></details>
-<p>Public IP estimates · <a href="https://db-ip.com/" rel="noreferrer">IP Geolocation by DB-IP</a> · 0 requests. Estimates do not affect risk ratings.</p>
-</main></html>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink);--bg:#eef4f8;--card:white;--ink:#112e42;--mut:#516c7c;--line:#d9e6ed;--blue:#0077a5;--cream:#fff2da;--amber:#974500}
+body.dark{--bg:#081c2b;--card:#102d42;--ink:#effaff;--mut:#b0c8d9;--line:#24485d;--blue:#56d5ff;--cream:#543919;--amber:#ffd79c}
+header,.row,.logo{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:12px 3%;background:var(--card);border-bottom:1px solid var(--line)}
+.logo{gap:6px;letter-spacing:-1.6px;color:#008ec5;font:900 30px/27px Arial}.logo span{display:block;font-size:10px;color:var(--mut);letter-spacing:2px;line-height:14px}
+.layout{display:grid;grid-template-columns:215px minmax(0,1fr);min-height:calc(100vh - 74px)}
+aside{background:#08304a;padding:28px 16px}nav{position:sticky;top:24px;display:grid;gap:6px}
+button,input,select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;padding:8px 13px;cursor:pointer}
+input{cursor:text;min-width:0}button:hover{border-color:#008ec5;color:var(--blue)}nav button{text-align:left;color:#d4eaf4;background:transparent;padding:12px 15px;border:0}nav button.active,nav button:hover{background:#007da9;color:white}
+main{padding:28px 4%;min-width:0;max-width:1540px;width:100%;margin:auto;margin-top:0}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,36px);letter-spacing:-1px;line-height:1.2}h2{font-size:20px;letter-spacing:-.5px}p{color:var(--mut);margin:8px 0;overflow-wrap:anywhere}
+small,footer{font-size:13px;color:var(--mut)}b,a,.link{color:var(--blue)}label{display:block;font-size:12px;font-weight:700;letter-spacing:1.45px;color:var(--blue);margin-bottom:9px}
+.hero{background:linear-gradient(110deg,#005b84,#008bbc);border-radius:18px;padding:29px 18% 29px 28px;position:relative;overflow:hidden;color:white}
+.hero label,.hero p{color:#e3f7ff}.hero:after{content:'';position:absolute;right:6%;top:20%;width:56px;height:56px;background:#ffffff20;border-radius:10px;box-shadow:65px -12px #ffffff25,15px 68px #ffffff28,-49px 94px #ffffff20,80px 55px #ffffff12}
+article,.notice{background:var(--card);padding:21px;border:1px solid var(--line);border-radius:15px;margin:18px 0;min-width:0}
+.grid{display:grid;gap:18px;grid-template-columns:1.25fr 1fr}.grid article{margin-bottom:0}
+.notice,.pill{background:var(--cream);color:var(--amber)}.pill{display:inline-block;font-size:13px;font-weight:bold;padding:5px 11px;border-radius:20px}
+hr{border:0;border-top:1px solid var(--line);margin:18px 0}.scroll{overflow:auto;max-height:550px}table{border-collapse:collapse;text-align:left;width:100%;font-size:14px;margin-top:10px}
+td,th{padding:13px 10px;border-bottom:1px solid var(--line);min-width:110px;max-width:350px;overflow-wrap:anywhere}td:first-child{min-width:170px}th{position:sticky;top:0;background:var(--card);color:var(--mut);font-size:13px}
+.link{font-weight:650;text-align:left;padding:0;border:0;overflow-wrap:anywhere;max-width:100%}.link:hover{text-decoration:underline}
+.step{position:relative;border-left:2px solid var(--line);padding:0 0 26px 24px}.step:before{position:absolute;content:'';left:-7px;top:3px;background:#008ec5;border-radius:50%;width:12px;height:12px}
+footer{margin-top:32px}summary{cursor:pointer;color:var(--blue)}#tools{margin:18px 0}#tools[hidden]{display:none}#view{overflow-wrap:anywhere}
+@media(max-width:900px){.layout,.grid{display:block}nav{display:flex;overflow:auto}nav button{white-space:nowrap}aside{padding:8px}.hero:after{display:none}.hero{padding:20px}main{padding:16px}header small{display:none}}
+@media print{aside,header button,#tools,.back{display:none}.layout,.grid{display:block}.scroll{overflow:visible;max-height:none}body,.hero,.hero label,.hero p,article,th,button{background:white!important;color:black!important}*{--mut:#334455!important;--blue:#005574!important}td,th,td:first-child{min-width:0;padding:4px;font-size:9px}table{table-layout:fixed}.step,tr{break-inside:avoid}}
+</style>
+<body><header><div class="logo"><svg width="67" height="48" viewBox="0 0 88 58"><path fill="#008ec5" d="M14 53a14 14 0 0 1 0-28A17 17 0 0 1 35 12Q48 -9 64 9h-5q-4 0-4 5v9q0 5 5 5h4v9h-6q-6 0-6 5v6q0 5-5 5Z"/><rect x="58" y="12" width="13" height="13" rx="2" fill="#bdcbd2"/><rect x="73" y="18" width="6" height="6" rx="2" fill="#bdcbd2"/><rect x="81" y="20" width="7" height="7" rx="2" fill="#bdcbd2"/><rect x="67" y="29" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="55" y="40" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="79" y="34" width="7" height="7" rx="2" fill="#bdcbd2"/></svg><div>Bowes<span>IT SOLUTIONS</span></div></div><small>MICROSOFT 365 &nbsp; / &nbsp; SECURITY REVIEW</small><div class="row"><button id="theme">Dark mode</button><button id="print">Print / PDF</button></div></header>
+<div class="layout"><aside><nav aria-label="Report sections"></nav></aside><main>
+<div class="row"><small id="period"></small><label id="status"></label></div>
+<div id="warning"></div><div class="row" id="tools" hidden><input id="query" type="search" placeholder="Search this section" aria-label="Search this section"><select id="filter" aria-label="Activity type"><option value="">All sign-ins</option><option>Interactive</option><option>Background</option></select></div>
+<div id="view"><noscript>Enable JavaScript to explore this local report.</noscript></div>
+<footer>Bowes IT Solutions &nbsp; · &nbsp; Confidential &nbsp; · &nbsp; <a href="https://db-ip.com/" rel="noreferrer">IP Geolocation by DB-IP</a></footer>
+</main></div>
+<script type="application/json" id="data">{"start":"2026-04-29T11:00:00Z","end":"2026-05-01T11:00:00Z","status":"DEMO · SYNTHETIC DATA","missing":"","headline":"Verify successful sign-ins with staff now","mode":"Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.","events":[{"Account":"ana@example.org","Priority":3,"Admin":false,"UTC":"2026-05-01T10:01:00Z","Outcome":"Failed","Explanation":"The username or password was rejected. Check for a saved old password.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":50126,"Event":"demo-1"},{"Account":"ana@example.org","Priority":3,"Admin":false,"UTC":"2026-05-01T10:02:00Z","Outcome":"Failed","Explanation":"The username or password was rejected. Check for a saved old password.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":50126,"Event":"demo-2"},{"Account":"ana@example.org","Priority":3,"Admin":false,"UTC":"2026-05-01T10:03:00Z","Outcome":"Failed","Explanation":"The username or password was rejected. Check for a saved old password.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":50126,"Event":"demo-3"},{"Account":"ana@example.org","Priority":3,"Admin":false,"UTC":"2026-05-01T10:04:00Z","Outcome":"Failed","Explanation":"The username or password was rejected. Check for a saved old password.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":50126,"Event":"demo-4"},{"Account":"ana@example.org","Priority":2,"Admin":false,"UTC":"2026-05-01T10:05:00Z","Outcome":"Failed","Explanation":"5 password, lockout or MFA failures in 15 min The username or password was rejected. Check for a saved old password.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":50126,"Event":"demo-5"},{"Account":"ana@example.org","Priority":1,"Admin":false,"UTC":"2026-05-01T10:06:00Z","Outcome":"Success","Explanation":"Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee. / IP absent from recent sign-ins.","Application":"Microsoft Office","Location":"Sample City, CA","Location source":"Microsoft 365 (Entra ID)","Public location (DB-IP)":"Sample Town, ON, CA","External IP lookup (manual)":"Not recorded","Network":"Cogeco Connexion Inc. (AS7992)","IP":"192.0.2.6","Staff accounts on IP":1,"Device":null,"Method":"Interactive","Code":0,"Event":"demo-6"}],"links":[{"Account":"ana@example.org","LoginUTC":"2026-05-01T10:06:00Z","Reason":"IP absent from recent sign-ins. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.","Evidence":"Same account and session","Action":"Mailbox send operation","Result":"Succeeded","ActionUTC":"2026-05-01T10:08:00Z","Mailbox":null,"ID":"mail"}],"adminLinks":[],"office":[{"Account":"ana@example.org","Application":"Microsoft Office","Activity":"Interactive","Observation":"5 unsuccessful requests or challenges in 15 min ending 2026-05-01T10:05:00Z","Explanation":"50126 · The username or password was rejected. Check for a saved old password.","FollowUp":"Access succeeded at 2026-05-01T10:06:00Z. Ask if prompts continued."}],"changes":[],"adminChanges":[],"rules":[],"adminRules":[],"forward":[],"adminForward":[],"sources":[{"Source":"interactiveUser","Status":"OK · 6"},{"Source":"nonInteractiveUser","Status":"OK · 0"},{"Source":"baseline","Status":"OK · 1"},{"Source":"Directory","Status":"OK · 0"},{"Source":"MailAudit","Status":"OK · 1"}],"geo":{"Reused":0,"Paused":false,"Unavailable":0,"Today":1,"Calls":1,"DailyLimit":500,"Skipped":0},"offline":false}</script>
+<script nonce="5e923f3715c14a44b12bf27614929603">
+'use strict';
+const $=s=>document.querySelector(s), d=JSON.parse($('#data').textContent), view=$('#view');
+const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const time=v=>String(v).replace('T',' ').replace(/Z$/,' UTC');
+const db='Public location (DB-IP)',shared='Staff accounts on IP';
+const staff=d.events.filter(e=>!e.Admin), admins=d.events.filter(e=>e.Admin);
+const urgent=staff.filter(e=>e.Priority===1), review=staff.filter(e=>e.Priority===2);
+const accounts=new Map(), networks=new Map();
+for(const e of d.events){
+ const key=(e.Account||'').toLowerCase();
+ if(!accounts.has(key))accounts.set(key,[]);
+ accounts.get(key).push(e);
+ if(!e.Admin && e.Outcome==='Success' && e.IP)networks.set(JSON.stringify([key,e.IP]),e);
+}
+const net=[...networks.values()].sort((a,b)=>a.Account.localeCompare(b.Account)||a.UTC.localeCompare(b.UTC));
+const directory=[...accounts.values()].filter(g=>!g[0].Admin).map(g=>({
+ Account:g[0].Account,Verify:g.filter(e=>e.Priority===1).length,Review:g.filter(e=>e.Priority===2).length,
+ 'Sign-ins':g.length,'Last event (UTC)':g.at(-1).UTC
+})).sort((a,b)=>b.Verify-a.Verify||b.Review-a.Review);
+const sections=['Overview','Staff access','Networks','Office sign-ins','Mail activity','Directory','Administrators','Data quality'];
+let page=0,person='',prior=0;
+$('#period').textContent=time(d.start)+'  →  '+time(d.end);
+$('#status').textContent=d.status;
+if(d.geo.Skipped||d.geo.Unavailable)$('#warning').innerHTML='<div class="notice">DB-IP estimates unavailable for '+(d.geo.Skipped+d.geo.Unavailable)+' IPs. Microsoft locations are still shown. See Data quality.</div>';
+if(d.missing)$('#warning').innerHTML+='<div class="notice">Incomplete evidence · '+esc(d.missing)+'. Check permissions and retry before drawing conclusions.</div>';
+$('nav').innerHTML=sections.map((s,i)=>'<button data-page="'+i+'">'+s+'</button>').join('');
+const link=name=>name&&accounts.has(name.toLowerCase())?'<button class="link" data-person="'+esc(name)+'">'+esc(name)+' ›</button>':esc(name||'Unknown account');
+function filtered(rows){
+ const q=$('#query').value.trim().toLowerCase(), f=$('#filter').value;
+ return rows.filter(r=>(!f||!r.Method||r.Method===f)&&(!q||Object.values(r).join(' ').toLowerCase().includes(q)));
+}
+function table(title,rows,columns){
+ const list=filtered(rows);
+ let top='<article><h2>'+title+' <small>· '+list.length+'</small></h2>';
+ if(!list.length)return top+'<p>No matching records in the available data.</p></article>';
+ const keys=columns||Object.keys(list[0]);
+ return top+'<div class="scroll"><table><thead><tr>'+keys.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+
+ list.map(r=>'<tr>'+keys.map(k=>'<td>'+(k==='Account'?link(r[k]):esc(r[k]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></article>';
+}
+const fields=['Account','UTC','Outcome','Explanation','Application','Method','IP','Location','Location source',db,'Network','Device','Event'];
+function overview(){
+ const first=urgent.at(-1)||review.at(-1);
+ const next=urgent.length?'Call the employee on a known number. If they deny access, preserve the event ID and escalate immediately.':review.length?'Check the outcome and ask the employee about unexpected prompts.':d.missing?'Restore the missing sources and repeat the review.':'Keep monitoring. Confirm any unexpected prompts with staff.';
+ const example=net.find(e=>e.Location!=='Unknown'&&e[db]&&e[db].includes(',')&&e.Location.split(',')[0]!==e[db].split(',')[0])||net[0];
+ return '<div class="hero"><label>EXECUTIVE SUMMARY</label><h1>'+esc(d.headline)+'</h1><p>'+directory.length+' staff account'+(directory.length===1?'':'s')+' observed &nbsp; · &nbsp; '+urgent.length+' sign-in'+(urgent.length===1?'':'s')+' to verify &nbsp; · &nbsp; '+d.links.length+' linked action'+(d.links.length===1?'':'s')+'</p></div>'+
+ '<div class="grid"><article><label>01 &nbsp; / &nbsp; WHAT HAPPENED</label>'+
+ (first?'<h2>'+link(first.Account)+'</h2><p>'+esc(first.Explanation)+'</p><small>'+esc(first.Application)+' · '+esc(time(first.UTC))+'</small>':'<h2>Staff access</h2><p>'+staff.length+' sign-in events observed. No staff events matched the review rules. Missing evidence can hide unauthorized activity.</p>')+
+ '<hr><label>02 &nbsp; / &nbsp; NEXT STEP</label><p>'+next+'</p></article>'+
+ '<article><label>NETWORK CONTEXT</label>'+(example?'<h2>'+link(example.Account)+'</h2><p>'+esc(example.Network)+' · '+esc(example.IP)+'</p><hr><p>Microsoft 365 &nbsp; <b>'+esc(example.Location)+'</b></p><p>DB-IP &nbsp; <b>'+esc(example[db])+'</b></p><small>'+esc(example[shared])+' associated staff account(s). Different city estimates do not establish travel.</small>':'<p>No successful staff sign-ins with IP data.</p>')+'</article></div>'+
+ table('Staff review queue',directory.slice(0,5))+'<button data-page="1">All staff accounts →</button>';
+}
+function timeline(){
+ const key=person.toLowerCase(), group=accounts.get(key);
+ const actions=[...d.links,...d.adminLinks].filter(a=>a.Account.toLowerCase()===key).map(a=>({...a,UTC:a.ActionUTC}));
+ const list=filtered([...group,...actions]).sort((a,b)=>a.UTC.localeCompare(b.UTC));
+ const sample=group.find(e=>e.Priority===1)||group.at(-1);
+ return '<button class="back" data-page="'+prior+'">← '+sections[prior]+'</button><h1>'+esc(person)+'</h1><p>Activity timeline · '+list.length+' events · oldest first</p><div class="grid"><article>'+
+ (list.map(e=>'<div class="step"><label>'+esc(time(e.UTC))+'</label>'+(e.Action?
+ '<h2>'+esc(e.Action)+'</h2><p>'+esc(e.Result)+' · '+esc(e.Evidence)+'</p><small>'+esc(e.ID)+'</small>':
+ '<h2>'+esc(e.Application)+' · '+esc(e.Outcome)+'</h2><p>'+esc(e.Explanation)+'</p><small>'+esc(e.Method)+' · '+esc(e.Device||'Device unknown')+' · '+esc(e.IP)+'</small><details><summary>Location and event details</summary>Microsoft 365 · '+esc(e.Location)+'<br>DB-IP · '+esc(e[db])+'<br>'+esc(e.Network)+'<br>Code '+esc(e.Code)+' · '+esc(e.Event)+'</details>')+'</div>').join('')||'No matching events.')+
+ '</article><div><article><label>'+(sample.Priority===1?'FIRST PRIORITY EVENT':'LATEST SIGN-IN EVENT')+'</label><h2>'+esc(sample.Network)+'</h2><p>'+esc(time(sample.UTC))+'</p><p>Microsoft 365 · '+esc(sample.Location)+'</p><p>DB-IP · '+esc(sample[db])+'</p></article><br><div class="hero"><label>NEXT STEP</label><h2>Verify unexpected activity</h2><p>Check the app and device with the employee. Background requests can occur without a password prompt.</p></div></div></div>';
+}
+function render(){
+ const active=person?prior:page;
+ document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',active===i));
+ $('#tools').hidden=!person&&page===0;
+ $('#filter').hidden=!person&&![1,2,6].includes(page);
+ if(person){view.innerHTML=timeline();return}
+ const parts=[
+ overview,
+ ()=>table('Staff accounts',directory)+table('Successful sign-ins to verify',urgent,fields)+table('Other signals',review,fields),
+ ()=>'<p>Latest success per staff account and IP. Cities are estimates. Mobile gateways and VPNs can appear far away. Microsoft records the sign-in location. DB-IP results may be cached for 24 hours.</p>'+table('Network history',net,['Account','IP','Location','Location source',db,'Network',shared,'Method','UTC','External IP lookup (manual)']),
+ ()=>'<p>One Office prompt can produce multiple retries. A later success does not prove that the local issue was resolved.</p>'+table('Repeated requests',d.office),
+ ()=>'<p>'+esc(d.mode)+'</p><p>Timing alone cannot identify the sender. Check audit IDs and message trace for delivery.</p>'+table('Actions within two hours of a priority sign-in',d.links)+table('External or unresolved rules',d.rules)+table('Forwarding to check',d.forward),
+ ()=>table('Staff and application changes',d.changes),
+ ()=>table('Administrator signals',admins.filter(e=>e.Priority<3),fields)+table('Administrator accounts',[...new Set(admins.map(e=>e.Account))].map(Account=>({Account})))+table('Linked actions',d.adminLinks)+table('Administrator rules',d.adminRules)+table('Forwarding',d.adminForward)+table('Directory activity',d.adminChanges),
+ ()=>'<p>Retention, licensing and ingestion delays can affect results. No alerts does not rule out compromise.</p>'+table('Data sources',d.sources)+table('DB-IP · '+(d.offline?'disabled':'lookup summary'),[d.geo])
+ ];
+ view.innerHTML=(page?'<h1>'+sections[page]+'</h1>':'')+parts[page]();
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.id==='theme'){b.textContent=document.body.classList.toggle('dark')?'Light mode':'Dark mode';return}
+ if(b.id==='print'){window.print();return}
+ if(b.dataset.person){prior=page;person=b.dataset.person}
+ else if(b.dataset.page!==undefined){person='';page=Number(b.dataset.page)}
+ else return;
+ $('#query').value='';$('#filter').value='';render();window.scrollTo(0,0);
+});
+$('#query').oninput=render;$('#filter').onchange=render;render();
+</script></body></html>
