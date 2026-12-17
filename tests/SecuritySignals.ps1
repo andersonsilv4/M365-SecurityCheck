@@ -24,8 +24,8 @@ function Invoke-MgGraphRequest {
  if($Uri -match 'nonInteractiveUser'){
   $rows=@(foreach($i in 1..6){
    [pscustomobject]@{id="bg$i";createdDateTime="2026-05-01T10:0${i}:00Z";userPrincipalName='lee@example.org'
-    status=@{errorCode=($i -eq 1 ? 65002 : 0)}
-    sessionId='session1';appDisplayName='Mail';deviceDetail=@{deviceId=$(if($scenario -eq 'reuse' -and $i -eq 6){'other'}else{'known'})}
+    status=@{errorCode=($i -eq 1 ? 50173 : 0)}
+    sessionId='session1';appDisplayName='Graph Files Manager';deviceDetail=@{deviceId=$(if($scenario -eq 'reuse' -and $i -eq 6){'other'}else{'known'})}
     location=@{countryOrRegion=$(if($scenario -eq 'reuse' -and $i -eq 6){'GB'}else{'CA'});city=($i -eq 2 ? 'City A' : 'City B')}
     ipAddress=($i -eq 2 ? '192.0.2.1' : '2001:db8::1')
     riskLevelDuringSignIn=$(if($scenario -eq 'risk' -and $i -eq 6){'high'}else{'none'})}
@@ -41,6 +41,22 @@ function Invoke-MgGraphRequest {
  return @{value=$rows}
 }
 '@ | Set-Content "$module/Microsoft.Graph.Authentication.psm1"
+$exo=New-Item -ItemType Directory -Path (Join-Path $root 'ExchangeOnlineManagement')
+@'
+function Connect-ExchangeOnline {}
+function Disconnect-ExchangeOnline {}
+function Get-ConnectionInformation { @{UserPrincipalName='admin@example.org';TenantId='11111111-2222-3333-4444-555555555555'} }
+function Search-UnifiedAuditLog {}
+function Get-AcceptedDomain { @{DomainName='example.org'} }
+function Get-Mailbox { [pscustomobject]@{PrimarySmtpAddress='alex@example.org';RecipientTypeDetails='UserMailbox';ForwardingAddress='lee@example.org'} }
+function Get-Recipient { [pscustomobject]@{PrimarySmtpAddress='lee@example.org';RecipientTypeDetails='UserMailbox'} }
+function Get-InboxRule {
+ foreach($address in 'lee@example.org','other@example.net'){
+  [pscustomobject]@{Enabled=$true;ForwardTo=$address;Name='Test'}
+ }
+ [pscustomobject]@{Enabled=$true;MarkAsRead=$true;Name='Routine'}
+}
+'@ | Set-Content "$exo/ExchangeOnlineManagement.psm1"
 try{
  $env:PSModulePath=$root
  foreach($case in 'routine','risk','reuse'){
@@ -49,6 +65,7 @@ try{
   if($LASTEXITCODE){throw 'Collection failed'}
   $html=Get-Content -Raw -LiteralPath "$root/$case-report/Example Company-Report.html"
   $data=([regex]::Match($html,'id="data">(.*?)</script>').Groups[1].Value | ConvertFrom-Json)
+  if($data.events[0].Code -eq 50173 -and $data.events[0].Explanation -notmatch 'revoked'){throw 'Missing revoked grant explanation'}
   if($data.events.Count -ne 10 -or $data.events.Protocol -notcontains 'IPv6' -or $data.events.Protocol -notcontains 'IPv4'){throw 'Missing events'}
   if($case -eq 'routine'){
    if(@($data.events | Where-Object Priority -lt 3).Count){throw 'Routine activity escalated'}
@@ -58,6 +75,14 @@ try{
    if(@($data.events | Where-Object Critical).Count -ne 1 -or $data.links.Count -ne 2){throw 'Missed critical session'}
    if(@($data.events | Where-Object {$_.MfaSignal -and $_.Priority -eq 1}).Count -ne 2){throw 'Missed MFA burst or later success'}
   }
+ }
+ foreach($flag in '-FullExchange','-IncludeInternalForwarding'){
+  & (Join-Path $PSHOME ($IsWindows ? 'pwsh.exe' : 'pwsh')) -NoProfile -File "$root/M365-SecurityCheck.ps1" -OfflineGeo -OfflineAsn -OutputFolder "$root/$flag" -ReportFolder "$root/$flag-report" -EndUtc 2026-05-01T11:00:00Z $flag
+  if($LASTEXITCODE){throw 'Mailbox collection failed'}
+  $html=Get-Content -Raw -LiteralPath "$root/$flag-report/Example Company-Report.html"
+  $data=([regex]::Match($html,'id="data">(.*?)</script>').Groups[1].Value | ConvertFrom-Json)
+  $expected=[int]($flag -eq '-IncludeInternalForwarding')
+  if(!$data.fullExchange -or $data.forward.Count -ne $expected -or $data.rules.Count -ne (1+$expected) -or $data.rules.Scope -notcontains 'External'){throw "Unexpected forwarding filters for $flag"}
  }
  Write-Host "PASS: routine and high-risk scenarios in $root"
 }finally{$env:PSModulePath=$originalPath}

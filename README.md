@@ -73,6 +73,8 @@ Use the search box and filters to narrow the results. Select **Print / PDF** to 
 
 ### How to interpret the evidence
 
+In **Background activity**, select a failed request group to open its latest event. The app guide at the bottom explains common applications. A request count measures log records, not password attempts. For example, error [50173](https://learn.microsoft.com/troubleshoot/entra/entra-id/app-integration/error-code-aadsts50173-grant-expired-revoked) means the previous authorization was revoked. Check the device and recent password or session changes before asking the user to sign in again.
+
 - **Critical sessions.** A high-priority sign-in is linked to a successful send and a successful mail rule change in the same account and session. Each action must occur within two hours of a flagged sign-in. These are investigation leads. Verify message delivery and rule details independently.
 - **Background activity.** Routine token renewals, individual failed checks and Office retries stay out of the overview. Microsoft risk indicators, matches to confirmed incident indicators and suspicious patterns still trigger review. A session seen on two device IDs in different reported countries within an hour warrants investigation. The signal cannot establish token theft.
 - **MFA.** Three failed MFA requests in 15 minutes trigger a review by default. A later success within that window is flagged separately. Timeouts can also cause failures. Confirm any unexpected prompts with the employee.
@@ -98,7 +100,13 @@ Install-Module ExchangeOnlineManagement -Scope CurrentUser -MinimumVersion 3.7.2
 
 This mode requires **two sign-ins**, one for Microsoft Graph and one for Exchange Online. Use the same account for both. If the account or tenant differs, the script stops the Exchange queries.
 
-The report counts internal rules and lists external or unverified destinations separately. Check ambiguous names, contacts and group membership before concluding that mail left the organization.
+The default audit search does not inspect current forwarding settings. With `-FullExchange`, the report hides verified internal forwarding and lists external or unresolved destinations separately. To include internal mailbox forwarding and enabled forwarding or redirect rules, use the following command. It enables the full Exchange review automatically.
+
+```powershell
+./M365-SecurityCheck.ps1 -Hours 48 -IncludeInternalForwarding
+```
+
+Administrator mailboxes appear under **Administrators**. The review does not trace every possible delivery path through transport rules or nested groups. Check ambiguous names, contacts and group membership before concluding that mail left the organization.
 
 Neither mode changes mailboxes, messages or security policies.
 

@@ -11,6 +11,7 @@ param(
  [string[]]$OfficeUPN,
  [ValidateRange(2,50)][int]$MfaThreshold=3,
  [switch]$FullExchange,
+ [switch]$IncludeInternalForwarding,
  [switch]$OfflineAsn,
  [switch]$OfflineGeo,
  [ValidateSet('IP2Location','DB-IP','MaxMind')][string]$GeoProvider='IP2Location',
@@ -18,6 +19,7 @@ param(
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
 $ErrorActionPreference='Stop'
+if($IncludeInternalForwarding){$FullExchange=$true}
 # Only select a client profile after Graph has verified the tenant.
 function Get-ClientProfile([guid]$Id){
  $directory=Join-Path $PSScriptRoot "tenants/$Id"
@@ -254,7 +256,7 @@ if($Stage -eq 'Exchange'){
    foreach($dest in $m.ForwardingAddress,$m.ForwardingSmtpAddress){
     if($dest){
      $scope=DestinationScope $dest
-     if($scope -ne 'Internal'){[pscustomobject]@{Mailbox=$m.PrimarySmtpAddress;Destination=$dest;Scope=$scope}}
+     if($scope -ne 'Internal' -or $IncludeInternalForwarding){[pscustomobject]@{Mailbox=$m.PrimarySmtpAddress;Destination=$dest;Scope=$scope}}
     }
    }
   }
@@ -269,14 +271,15 @@ if($Stage -eq 'Exchange'){
      $_.Enabled -and ($_.ForwardTo -or $_.RedirectTo -or $_.ForwardAsAttachmentTo -or $_.DeleteMessage -or $_.MarkAsRead -or $_.MoveToFolder)
     } | ForEach-Object {
      $scope="Internal"
-     foreach($dest in @($_.ForwardTo)+@($_.RedirectTo)+@($_.ForwardAsAttachmentTo)){
+     $targets=@(@($_.ForwardTo)+@($_.RedirectTo)+@($_.ForwardAsAttachmentTo) | Where-Object {$_})
+     foreach($dest in $targets){
       if($null -eq $dest){continue}
       $kind=DestinationScope $dest
       if($kind -eq 'External'){$scope=$kind;break}
       if($kind -eq 'Unverified'){$scope=$kind}
      }
-     if($scope -eq 'Internal'){[pscustomobject]@{Scope=$scope}}
-     else {[pscustomobject]@{Scope=$scope;Mailbox=$m.PrimarySmtpAddress;Name=$_.Name;Description=$_.Description}}
+     if($scope -eq 'Internal' -and (!$IncludeInternalForwarding -or !$targets.Count)){[pscustomobject]@{Scope=$scope}}
+     else {[pscustomobject]@{Scope=$scope;Mailbox=$m.PrimarySmtpAddress;Name=$_.Name;Destination=($targets -join ' / ');Description=$_.Description}}
     }
    } catch {$failed++; Write-Warning "Rules unavailable for $($m.PrimarySmtpAddress)"}
   }
@@ -318,6 +321,7 @@ foreach($part in 'Graph','Exchange'){
  $extra=@()
  if($TenantId){$extra+=@('-TenantId',$TenantId.ToString())}
  if($FullExchange){$extra+="-FullExchange"}
+ if($IncludeInternalForwarding){$extra+="-IncludeInternalForwarding"}
  & $exe -NoProfile -File $PSCommandPath -Stage $part -Hours $Hours -EndUtc $end.ToString('o') -OutputFolder $OutputFolder @extra
  if($LASTEXITCODE -ne 0){$partial=$true; $coverage[$part]="FAILED ($LASTEXITCODE)"}
  foreach($p in (ReadData $part).PSObject.Properties){
@@ -347,7 +351,7 @@ $events=@(foreach($kind in 'interactiveUser','nonInteractiveUser'){
   if($s.id -and $ids[$s.id]){continue}
   if($s.id){$ids[$s.id]=1}
   $code=$s.status.errorCode
-  $result=if($null -eq $code){'Unknown'}elseif($code -eq 0){'Success'}elseif($code -in 50076,50079,50158,50074){'Challenge'}else{'Failed'}
+  $result=if($null -eq $code){'Unknown'}elseif($code -eq 0){'Success'}elseif($code -in 50076,50079,50158,50074,50140,50199){'Challenge'}else{'Failed'}
   [pscustomobject]@{Time=([datetimeoffset]$s.createdDateTime).UtcDateTime;User=[string]$s.userPrincipalName;IP=$s.ipAddress
    Result=$result;Code=$code;App=$s.appDisplayName;Type=$kind;Source=$s;Reasons=@();Priority=3;MfaSignal=$false;Legacy=$false}
  }
@@ -531,6 +535,11 @@ $success=@($events | Where-Object Result -eq Success).Count
 $unknown=@($events | Where-Object Result -eq Unknown).Count
 function ExplainCode($code){
  switch([string]$code){
+  '50173' {'Microsoft revoked the previous sign-in grant. Check for a password reset or session revocation. If access is still expected, sign in again on the affected device.'}
+  '50057' {'The account is disabled. Check whether an old profile is still trying to connect. Confirm the account status before taking action.'}
+  '50140' {'Microsoft asked whether to stay signed in. This can be a normal sign-in prompt.'}
+  '50199' {'Microsoft asked the user to confirm the app. Check whether the prompt was expected.'}
+  '65001' {'The app lacks consent. Verify the publisher and requested permissions before considering approval.'}
   '65002' {'This Microsoft app lacks the required preauthorization to access another service. Check the app and resource in Entra.'}
   '50126' {'The username or password was rejected. Check for a saved old password.'}
   '50053' {'Microsoft locked the account or blocked the source. Check the failure reason.'}
@@ -759,6 +768,7 @@ function AccessRows($items){
   if($e.Reasons.Count -and $e.Result -ne 'Success'){$what+=" $(ExplainCode $e.Code)"}
   [pscustomobject]@{Account=$e.User;Priority=$e.Priority;Critical=($s.id -in $critical)
    Protocol=$family;Category=$category;MfaSignal=$e.MfaSignal;Legacy=$e.Legacy
+   AppId=$s.appId;Resource=$s.resourceDisplayName;FailureReason=$s.status.failureReason
    Client=$s.clientAppUsed;Requirement=$s.authenticationRequirement;Policy=$s.conditionalAccessStatus
    Admin=($e.User -in $admins);UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
    Location=($place ? $place : 'Unknown')
@@ -785,18 +795,19 @@ $adminAlerts=@($alerts | Where-Object User -In $admins)
 $adminLinks=@($links | Where-Object Account -In $admins)
 $directory=@(ReadData Directory)
 $staffChanges=@($directory | Where-Object {$_.Actor -notin $admins -and $_.Activity -match 'consent|permission grant|role member|credential|authentication method|security info|policy|strong authentication|authentication information'})
-$staffRules=@($rules | Where-Object {$_.Scope -ne 'Internal' -and $_.Mailbox -notin $admins})
+$staffRules=@($rules | Where-Object {$_.Mailbox -and $_.Mailbox -notin $admins})
 $forward=@(ReadData Forwarding)
-$adminRules=@($rules | Where-Object {$_.Mailbox -in $admins -and $_.Scope -ne 'Internal'})
+$adminRules=@($rules | Where-Object {$_.Mailbox -and $_.Mailbox -in $admins})
 $state=$partial ? 'INCOMPLETE DATA' : 'SEARCHES COMPLETED'
 $headline=if($priority.Count){'Investigate high-priority staff activity'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
-$mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
+$mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"Current forwarding and enabled inbox rules checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
 
 $tenantName=([string]$identity.DisplayName -replace '[<>:"/\\|?*\x00-\x1f]','_').Trim(' ','.')
 if(!$tenantName){$tenantName=$tenant}
 if($tenantName.Length -gt 120){$tenantName=$tenantName.Substring(0,120).TrimEnd(' ','.')}
 $view=[ordered]@{
+ fullExchange=[bool]$FullExchange;includeInternal=[bool]$IncludeInternalForwarding;minutes=$Minutes;threshold=$Threshold
  organization=$identity.DisplayName
  start=(Iso $start);end=(Iso $end);status=$state;missing=$missing;headline=$headline;mode=$mode
  events=@(AccessRows $events);links=$staffLinks;adminLinks=$adminLinks;office=$officeRows

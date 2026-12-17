@@ -31,6 +31,7 @@ footer{margin-top:32px}summary{cursor:pointer;color:var(--blue)}#tools{margin:18
 .metrics .hot strong{color:#d45247}.metrics .warm strong{color:var(--amber)}
 .tag{display:inline-block;border-radius:7px;background:var(--cream);color:var(--amber);padding:3px 9px;font-weight:650}
 nav{max-height:92vh;overflow:auto}nav button{padding:9px 13px}
+.guide{border-left:4px solid #008ec5}.guide p{max-width:90ch}code{display:block;overflow-wrap:anywhere;padding:12px;background:var(--bg);border-radius:8px}
 </style>
 <body><header><div class="logo"><svg width="67" height="48" viewBox="0 0 88 58"><path fill="#008ec5" d="M14 53a14 14 0 0 1 0-28A17 17 0 0 1 35 12Q48 -9 64 9h-5q-4 0-4 5v9q0 5 5 5h4v9h-6q-6 0-6 5v6q0 5-5 5Z"/><rect x="58" y="12" width="13" height="13" rx="2" fill="#bdcbd2"/><rect x="73" y="18" width="6" height="6" rx="2" fill="#bdcbd2"/><rect x="81" y="20" width="7" height="7" rx="2" fill="#bdcbd2"/><rect x="67" y="29" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="55" y="40" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="79" y="34" width="7" height="7" rx="2" fill="#bdcbd2"/></svg><div>Bowes<span>IT SOLUTIONS</span></div></div><small>MICROSOFT 365 &nbsp; / &nbsp; SECURITY REVIEW</small><div class="row"><button id="theme">Dark mode</button><button id="print">Print / PDF</button></div></header>
 <div class="layout"><aside><nav aria-label="Report sections"></nav></aside><main>
@@ -70,13 +71,87 @@ const external=[...d.rules,...d.forward].filter(r=>r.Scope==='External');
 const adminSignals=admins.filter(e=>e.Priority<3);
 const actionable=[...critical,...high,...review];
 const mailCount=external.length+d.links.length;
-const summaryGroups=new Map();
+const summaryGroups=new Map(),latestRequest=new Map();
 for(const e of background){
  const key=JSON.stringify([e.Account,e.IP,e.Device,e.Application,e.Outcome,e.Code]);
- const g=summaryGroups.get(key)||{Account:e.Account,Application:e.Application,Outcome:e.Outcome,Code:e.Code,Device:e.Device,IP:e.IP,Requests:0};
- g.Requests++;g.Latest=e.UTC;g.Explanation=e.Explanation;summaryGroups.set(key,g);
+ const g=summaryGroups.get(key)||{Account:e.Account,Application:e.Application,Requests:0,Code:e.Code,Explanation:e.Explanation,Device:e.Device,IP:e.IP,Outcome:e.Outcome,First:e.UTC};
+ g.Requests++;g.Latest=e.UTC;g.Explanation=e.Explanation;summaryGroups.set(key,g);latestRequest.set(g,e);
 }
 const networkFields=['Account','IP','Network','Category',shared,'Location','Location source',db,'Method','UTC','ProxySignal','External IP lookup (manual)'];
+// Explain how to use a page before showing its evidence.
+function guide(purpose,check){
+ return '<article class="guide"><h2>'+purpose+'</h2><p>'+check+'</p></article>';
+}
+const guides={
+ 1:['Which events need a closer look?','Start with critical sessions. Select the account on an alert to check the event, then confirm unexpected activity with the employee.'],
+ 2:['Does this connection make sense for this employee?','Compare the device, network and time with normal work or travel. An IP shared by colleagues may be an office gateway. Investigate an unfamiliar device alongside other signals, such as unexpected MFA requests.'],
+ 3:['Why does Office keep asking someone to sign in?','Match the time of the prompt to the app, device and error below. Check whether access later succeeded. If prompts persist without a matching event, check the Office licence and account on the device.'],
+ 4:['Could someone be sending or redirecting mail?','Confirm unexpected destinations with the mailbox owner. For a linked send, check the audit ID in Purview and confirm delivery with message trace. A time match alone cannot identify the sender.'],
+ 5:['Who changed access to the organization?','Check who made each change, which account or app it affected and whether it succeeded. Verify new app permissions, authentication methods and role assignments against approved requests. Escalate unrecognized changes.'],
+ 6:['Are these administrator actions expected?','Compare access and permission changes with maintenance windows and tickets. Confirm unexpected changes with the administrator who made them.'],
+ 7:['Can you rely on this review?','Check for missing or incomplete sources before closing the review. OK means the query finished. A count of zero means it returned no matching records. Check permissions, licensing and retention if you expected activity.'],
+ 8:['Did the employee recognize the sign-in?','Compare the app, device and time with the employee’s activity. A failed request can be a typo or an interrupted prompt. Check for a later success and any security alerts.'],
+ 9:['Why is an app trying to connect repeatedly?','Apps can refresh access automatically. Failed means Microsoft did not grant that request. One device can retry hundreds of times without anyone entering a password. Start with flagged events, then check recurring failures on known devices.'],
+ 10:['Did someone receive unexpected verification prompts?','Ask whether the user initiated the requests. Review repeated failures, a later success or a new verification method. An MFA requirement alone does not prove that a new challenge occurred.']
+};
+const appGuide=[
+ [/^Graph Files Manager$/i,'Requests access to cloud files through Microsoft Graph. A sign-in record alone cannot prove that files were opened or downloaded.'],
+ [/Authentication Broker/i,'Helps apps sign in using an account already connected to the device.'],
+ [/OneDrive/i,'Synchronizes files between the device and cloud storage.'],
+ [/SharePoint/i,'Provides access to team sites and shared documents.'],
+ [/Windows Search|Office 365 Search/i,'Helps users find files, messages and other work content.'],
+ [/Windows Spotlight/i,'Provides Windows lock screen images and suggestions.'],
+ [/Windows Shell/i,'Supports the Windows desktop and account features.'],
+ [/Windows Insider/i,'Supports Windows preview builds and programme enrolment.'],
+ [/Universal Store/i,'Supports Microsoft Store apps and updates.'],
+ [/Universal Print/i,'Connects devices to cloud-managed printers.'],
+ [/Outlook|Exchange Online|HostedCalendar/i,'Supports email, calendar or mailbox synchronization.'],
+ [/Apple Internet Accounts/i,'Connects Apple apps to work email, contacts and calendars.'],
+ [/Teams|Skype/i,'Supports chat, meetings and collaboration services.'],
+ [/LicensingService/i,'Checks product licensing for Microsoft 365.'],
+ [/Microsoft Edge/i,'Supports browser sign-in and work profile features.'],
+ [/Copilot|M365Chat/i,'Supports Microsoft 365 assistant and chat features.'],
+ [/Defender|Cloud App Security/i,'Supports Microsoft security and protection services.'],
+ [/People Cards/i,'Displays contact and profile information.'],
+ [/Graph Connector/i,'Connects external content to Microsoft search services.'],
+ [/Office Online|OfficeHome|OfficeServicesManager|^Microsoft Office/i,'Supports Office apps and access to online documents.'],
+ [/Admin portal|Azure Portal|Admin Services/i,'Provides access to administration tools. Confirm the account is authorized.']
+];
+function backgroundView(){
+ const names=[...new Set(background.map(e=>e.Application).filter(Boolean))].sort();
+ const glossary=names.map(name=>({Application:name,Purpose:appGuide.find(([pattern])=>pattern.test(name))?.[1]||
+  'Purpose unverified. Check the application ID and publisher in Entra before trusting the name.'}));
+ const groups=[...summaryGroups.values()].sort((a,b)=>b.Requests-a.Requests);
+ const failed=groups.filter(g=>g.Outcome==='Failed');
+ return (background.some(e=>e.Priority<3)?table('Security signals',background.filter(e=>e.Priority<3),fields):'')+
+ '<p>Each row groups requests by account, app, device, IP address, outcome and code. Select the account to open the latest request in that group.</p>'+
+ table('Failed requests',failed)+
+ '<details><summary>Other requests and staff timelines</summary>'+table('Successes, prompts and unknown outcomes',groups.filter(g=>g.Outcome!=='Failed'))+table('Staff accounts',directory)+'</details>'+
+ '<p>App names are hints. Verify the app ID and publisher in Microsoft Entra if the activity looks unfamiliar.</p>'+
+ table('App guide · apps seen during this review',glossary);
+}
+function mailView(){
+ const run='<code>./M365-SecurityCheck.ps1 -Hours 48 -IncludeInternalForwarding</code>';
+ const instructions='<p>By default, the report hides forwarding to verified mailboxes in this tenant. To include internal destinations in the current mailbox and enabled inbox rule review, run</p>'+run+'<p>This requires Exchange Online and a second sign-in. Administrator mailboxes appear under Administrators.</p>';
+ const empty=!d.links.length?'<p>No staff mail actions matched a high-priority sign-in within two hours in the available audit data. Other mail activity may still exist.</p>':'';
+ let html='<article><h2>'+(d.fullExchange?'Current settings review':'Audit history only')+'</h2><p>'+esc(d.mode)+'</p>'+
+ (d.includeInternal?'<p>Internal forwarding is included. Check Administrators for administrator mailboxes.</p>':instructions)+'</article>'+
+ empty+table('Actions linked to a high-priority sign-in',d.links);
+ if(!d.fullExchange)return html;
+ if(d.sources.some(s=>['Exchange','Rules','Forwarding','Mailboxes','RecipientIndex','Domains'].includes(s.Source)&&!s.Status.startsWith('OK')))html+='<div class="notice">Mailbox coverage is incomplete. Check Data quality before interpreting empty results.</div>';
+ return html+'<p>Unverified means the destination could not be matched with confidence. Check group membership, contacts and aliases before escalating.</p>'+
+ table('External or unresolved inbox rules',d.rules.filter(r=>r.Scope!=='Internal'))+
+ table('External or unresolved mailbox forwarding',d.forward.filter(r=>r.Scope!=='Internal'))+
+ (d.includeInternal?table('Internal forwarding rules',d.rules.filter(r=>r.Scope==='Internal'))+table('Internal mailbox forwarding',d.forward.filter(r=>r.Scope==='Internal')):'');
+}
+function qualityView(){
+ const labels={interactiveUser:'Sign-ins involving the user',nonInteractiveUser:'Automatic requests from apps',baseline:'Prior seven days of interactive sign-ins for comparison',Directory:'Selected identity and permission changes, including administrators',MailAudit:'Exchange audit records before sign-in correlation',Sends:'Audited send operations',Changes:'Audited Exchange changes',Mailboxes:'Mailbox inventory',Rules:'Selected active inbox rules',Forwarding:'Mailbox forwarding after internal filtering',Domains:'Domains accepted by the tenant',RecipientIndex:'Recipient matching index, not an employee count'};
+ return table('Collection results',d.sources.map(s=>({...s,Meaning:labels[s.Source]||'Check the module and sign-in permissions for this service.'})))+
+ '<p>Counts describe records returned before the portal groups and filters them. Recent logs can arrive late. Retry a shorter period if a query times out.</p>'+
+ '<p>Public lookup failures affect location estimates only. Calls are new requests, Reused counts cached results, and Skipped counts lookups paused or over the local limit.</p>'+
+ table(provider+' · '+(d.offline?'disabled':'lookup summary'),[d.geo]);
+}
+
 function networkView(){
  const mobile=net.filter(e=>e.Category==='Mobile');
  const special=net.filter(e=>['VPN','Proxy','Hosting'].includes(e.Category));
@@ -121,7 +196,7 @@ function table(title,rows,columns){
  if(!list.length)return top+'<p>No matching records in the available data.</p></article>';
  const keys=columns||Object.keys(list[0]);
  return top+'<div class="scroll"><table><thead><tr>'+keys.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+
- list.map(r=>'<tr>'+keys.map(k=>'<td>'+(k==='Account'?(index.has(r)?eventLink(r):link(r[k])):esc(r[k]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></article>';
+ list.map(r=>'<tr>'+keys.map(k=>'<td>'+(k==='Account'?(latestRequest.has(r)?eventLink(latestRequest.get(r)):index.has(r)?eventLink(r):link(r[k])):esc(r[k]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></article>';
 }
 const fields=['Account','UTC','Outcome','Explanation','Application','Method','IP','Protocol','Location','Location source',db,'Network','Device','Event'];
 function overview(){
@@ -163,7 +238,7 @@ function timeline(){
  return '<button class="back" data-page="'+prior+'">← '+sections[prior]+'</button><h1>'+esc(person)+'</h1><p>Activity timeline · '+list.length+(selected?' selected event':' of '+all.length+' events · newest first')+'</p>'+more+'<div class="grid"><article>'+
  (list.map(e=>'<div class="step"><label>'+esc(time(e.UTC))+'</label>'+(e.Action?
  '<h2>'+esc(e.Action)+'</h2><p>'+esc(e.Result)+' · '+esc(e.Evidence)+'</p><small>'+esc(e.ID)+'</small>':
- '<h2>'+esc(e.Application)+' · '+esc(e.Outcome)+'</h2><p>'+esc(e.Explanation)+'</p><small>'+esc(e.Method)+' · '+esc(e.Device||'Device unknown')+' · '+esc(e.IP)+'</small><details'+(selected?' open':'')+'><summary>Location and event details</summary>'+lookup(e)+'<br>'+esc(e.Network)+'<br>Code '+esc(e.Code)+' · '+esc(e.Event)+'</details>')+'</div>').join('')||'No matching events.')+
+ '<h2>'+esc(e.Application)+' · '+esc(e.Outcome)+'</h2><p>'+esc(e.Explanation)+'</p><small>'+esc(e.Method)+' · '+esc(e.Device||'Device unknown')+' · '+esc(e.IP)+'</small><details'+(selected?' open':'')+'><summary>Location and event details</summary>'+lookup(e)+'<br>'+esc(e.Network)+'<br>App ID · '+esc(e.AppId)+'<br>Resource · '+esc(e.Resource)+'<br>Microsoft details · '+esc(e.FailureReason)+'<br>Code '+esc(e.Code)+' · '+esc(e.Event)+'</details>')+'</div>').join('')||'No matching events.')+
  '</article><div><article><label>'+(selected?'SELECTED EVENT':sample.Priority===1?'FIRST PRIORITY EVENT':'LATEST SIGN-IN EVENT')+'</label><h2>'+esc(sample.Network)+'</h2><p>'+esc(time(sample.UTC))+'</p>'+lookup(sample)+'</article><article><label>DEVICES AND NETWORKS</label><small>Select a row to see its latest event.</small>'+breakdown+'</article><br><div class="hero"><label>NEXT STEP</label><h2>Verify unexpected activity</h2><p>Check the app and device with the employee. Background requests can occur without a password prompt.</p></div></div></div>';
 }
 function render(){
@@ -176,16 +251,16 @@ function render(){
  overview,
  ()=>'<p>Select an account in an alert to open that event. Verify the outcome before escalating.</p>'+table('Critical · send and rule change in a flagged session',critical,fields)+table('High priority',high,fields)+table('Other signals',review,fields)+table('Linked mailbox activity',d.links)+table('External destinations',external)+table('Authentication changes',authChanges),
  networkView,
- ()=>'<p>One Office prompt can produce multiple retries. A later success does not prove that the local issue was resolved.</p>'+table('Repeated requests',d.office),
- ()=>'<p>'+esc(d.mode)+'</p><p>Timing alone cannot identify the sender. Check audit IDs and message trace for delivery.</p>'+table('Actions within two hours of a priority sign-in',d.links)+table('External or unresolved rules',d.rules)+table('Forwarding to check',d.forward),
- ()=>table('Staff and application changes',d.changes),
+ ()=>'<p>This view flags at least '+d.threshold+' unsuccessful requests or challenges within '+d.minutes+' minutes for the same account, app, resource, device and sign-in type. One prompt can cause several retries. An empty list cannot rule out a local activation problem.</p>'+table('Repeated requests',d.office),
+ mailView,
+ ()=>'<p>Administrator actions appear under Administrators. An empty table means no matching staff or app changes were available after filtering. Check Data quality for collection gaps.</p>'+table('Staff and application changes',d.changes),
  ()=>table('Administrator signals',admins.filter(e=>e.Priority<3),fields)+table('Administrator accounts',[...new Set(admins.map(e=>e.Account))].map(Account=>({Account})))+table('Linked actions',d.adminLinks)+table('Administrator rules',d.adminRules)+table('Forwarding',d.adminForward)+table('Directory activity',d.adminChanges),
- ()=>'<p>Retention, licensing and ingestion delays can affect results. No alerts does not rule out compromise.</p>'+table('Data sources',d.sources)+table(provider+' · '+(d.offline?'disabled':'lookup summary'),[d.geo]),
+ qualityView,
  ()=>table('Interactive staff sign-ins',interactive.slice().reverse(),fields),
- ()=>'<p>Apps can refresh access without a password prompt. Requests are grouped by account, IP, device, app, outcome and code. Select an account to inspect its timeline.</p>'+table('Background signals',background.filter(e=>e.Priority<3),fields)+table('Grouped activity',[...summaryGroups.values()].sort((a,b)=>b.Requests-a.Requests))+table('Staff accounts',directory),
+ backgroundView,
  ()=>'<p>Failed verification can result from a timeout or other interruption. It does not establish that the user rejected a prompt. A requirement does not prove a fresh MFA challenge.</p>'+table('MFA signals and failed requests',mfa,fields)+table('Authentication method changes',authChanges)+table('Legacy protocol or client indicators',staff.filter(e=>e.Legacy),['Account','UTC','Application','Client','Outcome','Explanation','IP'])+table('Interactive authentication details',interactive,['Account','UTC','Requirement','Policy','Client','Outcome','Code'])
  ];
- view.innerHTML=(page?'<h1>'+sections[page]+'</h1>':'')+parts[page]();
+ view.innerHTML=(page?'<h1>'+sections[page]+'</h1>'+guide(...guides[page]):'')+parts[page]();
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
