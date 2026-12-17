@@ -49,7 +49,7 @@ Use `-ReportFolder` to choose a different destination. Make sure only authorized
 
 1. **Check for missing data.** If the report says **Incomplete data**, open **Data quality** to see which sources failed.
 2. **Review flagged sign-ins.** Confirm the time, app and device with the employee using a known phone number.
-3. **If the employee denies the activity**, preserve the event IDs and follow your incident response procedure. Check **Mail activity** for related events.
+3. **If the employee denies the activity**, preserve the event IDs and follow your incident response procedure. Check **Mailbox security** for related events.
 
 A flagged sign-in is a reason to investigate. A report with no alerts cannot rule out unauthorized access.
 
@@ -58,10 +58,13 @@ A flagged sign-in is a reason to investigate. A report with no alerts cannot rul
 | Section | What to look for |
 | --- | --- |
 | Overview | Key findings, recommended next steps and accounts to review first |
-| Staff access | Successful sign-ins to verify, failed attempts and individual timelines |
+| Security alerts | Critical sessions, high-priority events, other signals and related actions |
+| Interactive sign-ins | Staff sign-ins that required user interaction |
+| Background activity | Grouped application requests, background alerts and account timelines |
+| MFA & authentication | Repeated verification failures, authentication changes and legacy client indicators |
 | Networks | IP addresses, network operators, location estimates and shared connections |
-| Office sign-ins | Repeated requests, error explanations and any later successful sign-in |
-| Mail activity | Email and mailbox events within two hours of a high-priority sign-in |
+| Office diagnostics | Repeated requests, error explanations and any later successful sign-in |
+| Mailbox security | Email and mailbox events within two hours of a high-priority sign-in |
 | Directory | Changes to permissions, authentication methods and policies |
 | Administrators | Activity for the signed-in administrator and any additional admin accounts you specify |
 | Data quality | Collection results, missing sources and geolocation usage |
@@ -69,6 +72,13 @@ A flagged sign-in is a reason to investigate. A report with no alerts cannot rul
 Use the search box and filters to narrow the results. Select **Print / PDF** to print the current section or save it as a PDF.
 
 ### How to interpret the evidence
+
+- **Critical sessions.** A high-priority sign-in is linked to a successful send and a successful mail rule change in the same account and session. Each action must occur within two hours of a flagged sign-in. These are investigation leads. Verify message delivery and rule details independently.
+- **Background activity.** Routine token renewals, individual failed checks and Office retries stay out of the overview. Microsoft risk indicators, matches to confirmed incident indicators and suspicious patterns still trigger review. A session seen on two device IDs in different reported countries within an hour warrants investigation. The signal cannot establish token theft.
+- **MFA.** Three failed MFA requests in 15 minutes trigger a review by default. A later success within that window is flagged separately. Timeouts can also cause failures. Confirm any unexpected prompts with the employee.
+- **Network types.** IPv4 and IPv6 are assessed equally. An IPv6 connection is not necessarily a backup. Both can be active at once. A carrier name alone cannot distinguish cellular service from fixed broadband. Unknown networks stay unclassified.
+- **Protocol indicators.** A successful password grant (ROPC) warrants review. IMAP, POP and other legacy client labels alone do not establish the authentication method.
+
 
 - **New IP address.** A new IP alone does not trigger an alert. When sign-in history is available, the script checks whether both the country and device are new to the account over the previous seven days.
 - **Different cities.** Microsoft Entra ID estimates the location at sign-in. The selected provider supplies a separate estimate. Mobile networks, office gateways and VPNs can make the same connection appear in different cities.
@@ -115,7 +125,7 @@ Review the 96 hours ending at a specific UTC time. Limit the Office diagnostics 
 ./M365-SecurityCheck.ps1 -Hours 96 -EndUtc '2026-05-01T12:00:00Z' -OfficeUPN 'alex@example.org','sam@example.org'
 ```
 
-The default threshold is five events in 15 minutes. Use `-Threshold` and `-Minutes` to adjust the settings for repeated sign-in attempts and Office diagnostics.
+The default threshold is five events in 15 minutes. Use `-MfaThreshold` to adjust the separate MFA threshold (default 3). Use `-Threshold` and `-Minutes` to adjust the settings for repeated sign-in attempts and Office diagnostics.
 
 </details>
 
@@ -133,9 +143,10 @@ Edit `tenants/<tenant-id>/monitor.local.json` after the first run. Keep the exis
 | `expanded` | Related IP addresses that may also be shared by legitimate users |
 | `sessions` | Session IDs from previous incidents |
 | `providers` | Network operator names by autonomous system number (ASN) |
+| `networkTypes` | Verified IP labels, for example `{"192.0.2.1":"Office","2001:db8::2":"Mobile"}`. Other supported values are `VPN`, `Proxy` and `Hosting`. Review dynamic addresses regularly. |
 | `ipLookups` | Manual location notes by IP address, including the source |
 
-Use JSON arrays for the first four settings. For example, set `adminAccounts` to `["admin@example.org"]`. Use JSON objects for `providers` and `ipLookups`, such as `{"852":"TELUS"}` and `{"192.0.2.1":"Example City (manual lookup)"}`. Manual notes do not affect risk ratings.
+Use JSON arrays for the first four settings. For example, set `adminAccounts` to `["admin@example.org"]`. Use JSON objects for `providers` and `ipLookups`, such as `{"852":"TELUS"}` and `{"192.0.2.1":"Example City (manual lookup)"}`. Manual notes and network labels do not suppress security alerts.
 
 </details>
 

@@ -26,6 +26,11 @@ td,th{padding:13px 10px;border-bottom:1px solid var(--line);min-width:110px;max-
 footer{margin-top:32px}summary{cursor:pointer;color:var(--blue)}#tools{margin:18px 0}#tools[hidden]{display:none}#view{overflow-wrap:anywhere}
 @media(max-width:900px){.layout,.grid{display:block}nav{display:flex;overflow:auto}nav button{white-space:nowrap}aside{padding:8px}.hero:after{display:none}.hero{padding:20px}main{padding:16px}header small{display:none}}
 @media print{aside,header button,#tools,.back{display:none}.layout,.grid{display:block}.scroll{overflow:visible;max-height:none}body,.hero,.hero label,.hero p,article,th,button{background:white!important;color:black!important}*{--mut:#334455!important;--blue:#005574!important}td,th,td:first-child{min-width:0;padding:4px;font-size:9px}table{table-layout:fixed}.step,tr{break-inside:avoid}}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin-top:18px}
+.metrics button{text-align:left;padding:16px;line-height:1.35}.metrics strong{display:block;font-size:29px;color:var(--blue)}
+.metrics .hot strong{color:#d45247}.metrics .warm strong{color:var(--amber)}
+.tag{display:inline-block;border-radius:7px;background:var(--cream);color:var(--amber);padding:3px 9px;font-weight:650}
+nav{max-height:92vh;overflow:auto}nav button{padding:9px 13px}
 </style>
 <body><header><div class="logo"><svg width="67" height="48" viewBox="0 0 88 58"><path fill="#008ec5" d="M14 53a14 14 0 0 1 0-28A17 17 0 0 1 35 12Q48 -9 64 9h-5q-4 0-4 5v9q0 5 5 5h4v9h-6q-6 0-6 5v6q0 5-5 5Z"/><rect x="58" y="12" width="13" height="13" rx="2" fill="#bdcbd2"/><rect x="73" y="18" width="6" height="6" rx="2" fill="#bdcbd2"/><rect x="81" y="20" width="7" height="7" rx="2" fill="#bdcbd2"/><rect x="67" y="29" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="55" y="40" width="10" height="10" rx="2" fill="#bdcbd2"/><rect x="79" y="34" width="7" height="7" rx="2" fill="#bdcbd2"/></svg><div>Bowes<span>IT SOLUTIONS</span></div></div><small>MICROSOFT 365 &nbsp; / &nbsp; SECURITY REVIEW</small><div class="row"><button id="theme">Dark mode</button><button id="print">Print / PDF</button></div></header>
 <div class="layout"><aside><nav aria-label="Report sections"></nav></aside><main>
@@ -55,7 +60,33 @@ const directory=[...accounts.values()].filter(g=>!g[0].Admin).map(g=>({
  Account:g[0].Account,Verify:g.filter(e=>e.Priority===1).length,Review:g.filter(e=>e.Priority===2).length,
  'Sign-ins':g.length,'Last event (UTC)':g.at(-1).UTC
 })).sort((a,b)=>b.Verify-a.Verify||b.Review-a.Review);
-const sections=['Overview','Staff access','Networks','Office sign-ins','Mail activity','Directory','Administrators','Data quality'];
+const sections=['Overview','Security alerts','Networks','Office diagnostics','Mailbox security','Directory','Administrators','Data quality','Interactive sign-ins','Background activity','MFA & authentication'];
+const interactive=staff.filter(e=>e.Method==='Interactive');
+const background=staff.filter(e=>e.Method==='Background');
+const critical=urgent.filter(e=>e.Critical),high=urgent.filter(e=>!e.Critical);
+const mfa=staff.filter(e=>e.MfaSignal||e.Code===500121);
+const authChanges=d.changes.filter(c=>/authentication method|security info|strong authentication|authentication information/i.test(c.Activity)&&!/failed|failure/i.test(c.Result));
+const external=[...d.rules,...d.forward].filter(r=>r.Scope==='External');
+const adminSignals=admins.filter(e=>e.Priority<3);
+const actionable=[...critical,...high,...review];
+const mailCount=external.length+d.links.length;
+const summaryGroups=new Map();
+for(const e of background){
+ const key=JSON.stringify([e.Account,e.IP,e.Device,e.Application,e.Outcome,e.Code]);
+ const g=summaryGroups.get(key)||{Account:e.Account,Application:e.Application,Outcome:e.Outcome,Code:e.Code,Device:e.Device,IP:e.IP,Requests:0};
+ g.Requests++;g.Latest=e.UTC;g.Explanation=e.Explanation;summaryGroups.set(key,g);
+}
+const networkFields=['Account','IP','Network','Category',shared,'Location','Location source',db,'Method','UTC','ProxySignal','External IP lookup (manual)'];
+function networkView(){
+ const mobile=net.filter(e=>e.Category==='Mobile');
+ const special=net.filter(e=>['VPN','Proxy','Hosting'].includes(e.Category));
+ return '<p>Latest successful staff access per account and IP. IPv4 and IPv6 may be used simultaneously. Both receive the same security checks.</p>'+
+ '<article><h2>Mobile network location limits</h2><p>Carriers can rotate IP addresses and route traffic through distant gateways. A city change alone does not establish travel. A provider name or phone app cannot confirm a cellular connection.</p><small>Mobile, office, VPN and hosting labels come from verified local settings. A proxy indication may also come from the lookup provider. External links disclose the selected IP to WhatIsMyIPAddress.</small></article>'+
+ table('IPv4 connections',net.filter(e=>e.Protocol==='IPv4'),networkFields)+
+ table('IPv6 connections',net.filter(e=>e.Protocol==='IPv6'),networkFields)+
+ table('Mobile networks',mobile,networkFields)+table('Shared networks',net.filter(e=>e[shared]>1),networkFields)+
+ table('VPN, proxy and hosting networks',special,networkFields);
+}
 let selected=null,expanded=false;
 const index=new Map(d.events.map((event,i)=>[event,i]));
 function eventLink(event){
@@ -78,7 +109,7 @@ if(provider==='IP2Location.io'){
 if(provider==='MaxMind')$('footer a').replaceWith('This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com.');
 if(d.geo.Skipped||d.geo.Unavailable)$('#warning').innerHTML='<div class="notice">'+provider+' estimates unavailable for '+(d.geo.Skipped+d.geo.Unavailable)+' IPs. Microsoft locations are still shown. See Data quality.</div>';
 if(d.missing)$('#warning').innerHTML+='<div class="notice">Incomplete evidence · '+esc(d.missing)+'. Check permissions and retry before drawing conclusions.</div>';
-$('nav').innerHTML=sections.map((s,i)=>'<button data-page="'+i+'">'+s+'</button>').join('');
+$('nav').innerHTML=[0,1,8,2,10,4,9,3,5,6,7].map(i=>'<button data-page="'+i+'">'+sections[i]+'</button>').join('');
 const link=name=>name&&accounts.has(name.toLowerCase())?'<button class="link" data-person="'+esc(name)+'">'+esc(name)+' ›</button>':esc(name||'Unknown account');
 function filtered(rows){
  const q=$('#query').value.trim().toLowerCase(), f=$('#filter').value;
@@ -92,18 +123,27 @@ function table(title,rows,columns){
  return top+'<div class="scroll"><table><thead><tr>'+keys.map(k=>'<th>'+esc(k)+'</th>').join('')+'</tr></thead><tbody>'+
  list.map(r=>'<tr>'+keys.map(k=>'<td>'+(k==='Account'?(index.has(r)?eventLink(r):link(r[k])):esc(r[k]))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></article>';
 }
-const fields=['Account','UTC','Outcome','Explanation','Application','Method','IP','Location','Location source',db,'Network','Device','Event'];
+const fields=['Account','UTC','Outcome','Explanation','Application','Method','IP','Protocol','Location','Location source',db,'Network','Device','Event'];
 function overview(){
- const first=urgent.at(-1)||review.at(-1);
- const next=urgent.length?'Call the employee on a known number. If they deny access, preserve the event ID and escalate immediately.':review.length?'Check the outcome and ask the employee about unexpected prompts.':d.missing?'Restore the missing sources and repeat the review.':'Keep monitoring. Confirm any unexpected prompts with staff.';
- const sharedIPs=new Set(net.filter(e=>e[shared]>1).map(e=>e.IP));
- return '<div class="hero"><label>EXECUTIVE SUMMARY</label><h1>'+esc(d.headline)+'</h1><p>'+directory.length+' staff account'+(directory.length===1?'':'s')+' observed &nbsp; · &nbsp; '+urgent.length+' sign-in'+(urgent.length===1?'':'s')+' to verify &nbsp; · &nbsp; '+d.links.length+' linked action'+(d.links.length===1?'':'s')+'</p></div>'+
+ const first=critical.at(-1)||high.at(-1)||review.at(-1);
+ const gaps=d.missing||!staff.length||staff.some(e=>e.Outcome==='Unknown');
+ const headline=critical.length?'Investigate linked mailbox activity now':urgent.length?'Verify high-priority activity':gaps?'Insufficient data for a full assessment':review.length||mailCount||authChanges.length||adminSignals.length?'Review the flagged activity':'No security alerts in the available data';
+ const metric=(name,n,target,tone='warm')=>'<button class="'+(n?tone:'')+'" data-page="'+target+'"><strong>'+n+'</strong>'+name+'</button>';
+ const next=critical.length?'Verify the session, message trace and rule changes immediately. Preserve the audit IDs and escalate if unrecognized.':
+ first?'Contact the employee using a known number. Verify the time, app and device. If the activity is unfamiliar, preserve the event IDs and escalate.':
+ gaps?'Check Data quality and verify sign-in coverage before closing this review.':
+ mailCount?'Confirm external recipients and mailbox activity with the owner.':
+ authChanges.length?'Verify the authentication changes against approved requests.':
+ adminSignals.length?'Check the Administrators section for unexpected access.':'Continue monitoring. A clean review cannot rule out unauthorized access.';
+ return '<div class="hero"><label>EXECUTIVE SUMMARY</label><h1>'+esc(headline)+'</h1><p>'+directory.length+' staff accounts observed · '+interactive.length+' interactive events · UTC</p></div>'+
+ '<div class="metrics">'+metric('Critical',critical.length,1,'hot')+metric('High priority',high.length,1,'hot')+metric('Other signals',review.length,1)+metric('Mailbox activity to check',mailCount,4)+metric('MFA alerts and changes',mfa.filter(e=>e.Priority<3).length+authChanges.length,10)+metric('Administrator signals',adminSignals.length,6)+'</div>'+
  '<div class="grid"><article><label>01 &nbsp; / &nbsp; WHAT HAPPENED</label>'+
- (first?'<h2>'+eventLink(first)+'</h2><p>'+esc(first.Explanation)+'</p><small>'+esc(first.Application)+' · '+esc(time(first.UTC))+'</small>':'<h2>Staff access</h2><p>'+staff.length+' sign-in events observed. No staff events matched the review rules. Missing evidence can hide unauthorized activity.</p>')+
+ (first?'<h2>'+eventLink(first)+'</h2><p>'+esc(first.Explanation)+'</p><small>'+esc(first.Application)+' · '+esc(time(first.UTC))+' · '+esc(first.Outcome)+'</small>':'<h2>Staff access</h2><p>No staff sign-ins matched the alert rules in the available records.</p>')+
+ (critical.length?'<p>A flagged session also recorded a successful send and a rule change. Confirm both actions.</p>':'')+
  '<hr><label>02 &nbsp; / &nbsp; NEXT STEP</label><p>'+next+'</p></article>'+
- '<article><label>NETWORK CONTEXT</label>'+(first?'<h2>'+eventLink(first)+'</h2><p>'+esc(first.Network)+' · '+esc(first.IP)+'</p>'+lookup(first):
- '<h2>'+sharedIPs.size+' shared IP addresses</h2><p>City estimates may differ for the same connection. Background activity can occur on multiple devices at once.</p><button data-page="2">Compare networks ›</button>')+'</article></div>'+
- table('Staff review queue',directory.slice(0,5))+'<button data-page="1">All staff accounts →</button>';
+ '<article><label>REVIEW SCOPE</label><h2>Mailbox protection</h2><p>'+esc(d.mode)+'</p><hr><p>City changes and routine token renewals are excluded from the alert queue. High-risk activity is reviewed across both IP versions.</p><button data-page="7">Check data quality ›</button></article></div>'+
+ (first?table('Staff alerts',actionable.slice(0,5),['Account','UTC','Outcome','Explanation']):'')+
+ '<button data-page="1">Review security alerts ›</button>';
 }
 function timeline(){
  const key=person.toLowerCase(), group=accounts.get(key);
@@ -128,19 +168,22 @@ function timeline(){
 }
 function render(){
  const active=person?prior:page;
- document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',active===i));
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',active===Number(b.dataset.page)));
  $('#tools').hidden=!person&&page===0;
- $('#filter').hidden=!person&&![1,2,6].includes(page);
+ $('#filter').hidden=!person&&![1,2,6,10].includes(page);
  if(person){view.innerHTML=timeline();return}
  const parts=[
  overview,
- ()=>table('Staff accounts',directory)+table('Successful sign-ins to verify',urgent,fields)+table('Other signals',review,fields),
- ()=>'<p>Latest success per staff account and IP. Select an account to open that event. Opening an external lookup sends the IP to WhatIsMyIPAddress. Cities are estimates. Mobile gateways and VPNs can appear far away. Microsoft records the sign-in location. External results may be cached for 24 hours.</p>'+table('Network history',net,['Account','IP','Location','Location source',db,'Network',shared,'Method','UTC','External IP lookup (manual)']),
+ ()=>'<p>Select an account in an alert to open that event. Verify the outcome before escalating.</p>'+table('Critical · send and rule change in a flagged session',critical,fields)+table('High priority',high,fields)+table('Other signals',review,fields)+table('Linked mailbox activity',d.links)+table('External destinations',external)+table('Authentication changes',authChanges),
+ networkView,
  ()=>'<p>One Office prompt can produce multiple retries. A later success does not prove that the local issue was resolved.</p>'+table('Repeated requests',d.office),
  ()=>'<p>'+esc(d.mode)+'</p><p>Timing alone cannot identify the sender. Check audit IDs and message trace for delivery.</p>'+table('Actions within two hours of a priority sign-in',d.links)+table('External or unresolved rules',d.rules)+table('Forwarding to check',d.forward),
  ()=>table('Staff and application changes',d.changes),
  ()=>table('Administrator signals',admins.filter(e=>e.Priority<3),fields)+table('Administrator accounts',[...new Set(admins.map(e=>e.Account))].map(Account=>({Account})))+table('Linked actions',d.adminLinks)+table('Administrator rules',d.adminRules)+table('Forwarding',d.adminForward)+table('Directory activity',d.adminChanges),
- ()=>'<p>Retention, licensing and ingestion delays can affect results. No alerts does not rule out compromise.</p>'+table('Data sources',d.sources)+table(provider+' · '+(d.offline?'disabled':'lookup summary'),[d.geo])
+ ()=>'<p>Retention, licensing and ingestion delays can affect results. No alerts does not rule out compromise.</p>'+table('Data sources',d.sources)+table(provider+' · '+(d.offline?'disabled':'lookup summary'),[d.geo]),
+ ()=>table('Interactive staff sign-ins',interactive.slice().reverse(),fields),
+ ()=>'<p>Apps can refresh access without a password prompt. Requests are grouped by account, IP, device, app, outcome and code. Select an account to inspect its timeline.</p>'+table('Background signals',background.filter(e=>e.Priority<3),fields)+table('Grouped activity',[...summaryGroups.values()].sort((a,b)=>b.Requests-a.Requests))+table('Staff accounts',directory),
+ ()=>'<p>Failed verification can result from a timeout or other interruption. It does not establish that the user rejected a prompt. A requirement does not prove a fresh MFA challenge.</p>'+table('MFA signals and failed requests',mfa,fields)+table('Authentication method changes',authChanges)+table('Legacy protocol or client indicators',staff.filter(e=>e.Legacy),['Account','UTC','Application','Client','Outcome','Explanation','IP'])+table('Interactive authentication details',interactive,['Account','UTC','Requirement','Policy','Client','Outcome','Code'])
  ];
  view.innerHTML=(page?'<h1>'+sections[page]+'</h1>':'')+parts[page]();
 }

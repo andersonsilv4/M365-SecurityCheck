@@ -9,6 +9,7 @@ param(
  [ValidateRange(2,100)][int]$Threshold=5,
  [ValidateRange(1,120)][int]$Minutes=15,
  [string[]]$OfficeUPN,
+ [ValidateRange(2,50)][int]$MfaThreshold=3,
  [switch]$FullExchange,
  [switch]$OfflineAsn,
  [switch]$OfflineGeo,
@@ -119,12 +120,12 @@ if($Stage -eq 'Graph'){
     $kind='interactiveUser'
    }
    GraphRows beta/auditLogs/signIns "($range) and signInEventTypes/any(t: t eq '$kind')" |
-    Select-Object id,createdDateTime,userPrincipalName,userId,ipAddress,autonomousSystemNumber,location,appDisplayName,appId,resourceDisplayName,clientAppUsed,isInteractive,status,correlationId,sessionId,deviceDetail,authenticationRequirement,authenticationDetails,conditionalAccessStatus,riskLevelDuringSignIn,riskLevelAggregated,riskState,riskEventTypes_v2,riskEventTypesV2,incomingTokenType
+    Select-Object id,createdDateTime,userPrincipalName,userId,ipAddress,autonomousSystemNumber,location,appDisplayName,appId,resourceDisplayName,clientAppUsed,isInteractive,status,correlationId,sessionId,deviceDetail,authenticationRequirement,authenticationDetails,conditionalAccessStatus,riskLevelDuringSignIn,riskLevelAggregated,riskState,riskEventTypes_v2,riskEventTypesV2,incomingTokenType,authenticationProtocol
   }
  }
  Collect Directory {
   GraphRows v1.0/auditLogs/directoryAudits "activityDateTime ge $(Iso $start) and activityDateTime le $(Iso $end)" |
-   Where-Object activityDisplayName -Match 'security info|authentication method|consent|permission grant|app role assignment|service principal|application|role|password|revoke|policy|credential' |
+   Where-Object activityDisplayName -Match 'security info|strong authentication|authentication information|authentication method|consent|permission grant|app role assignment|service principal|application|role|password|revoke|policy|credential' |
    ForEach-Object {
     [pscustomobject]@{Id=$_.id;UTC=$_.activityDateTime;Activity=$_.activityDisplayName;Result=$_.result
      Actor=$_.initiatedBy.user.userPrincipalName;App=$_.initiatedBy.app.displayName;IP=$_.initiatedBy.user.ipAddress
@@ -348,7 +349,7 @@ $events=@(foreach($kind in 'interactiveUser','nonInteractiveUser'){
   $code=$s.status.errorCode
   $result=if($null -eq $code){'Unknown'}elseif($code -eq 0){'Success'}elseif($code -in 50076,50079,50158,50074){'Challenge'}else{'Failed'}
   [pscustomobject]@{Time=([datetimeoffset]$s.createdDateTime).UtcDateTime;User=[string]$s.userPrincipalName;IP=$s.ipAddress
-   Result=$result;Code=$code;App=$s.appDisplayName;Type=$kind;Source=$s;Reasons=@();Priority=3}
+   Result=$result;Code=$code;App=$s.appDisplayName;Type=$kind;Source=$s;Reasons=@();Priority=3;MfaSignal=$false;Legacy=$false}
  }
 } ) | Sort-Object Time
 $events=@($events)
@@ -358,7 +359,9 @@ function Flag($event,$level,$reason){
 }
 $lastRisk=@{}
 $bySession=@{}
+$sessionDevices=@{}
 $failures=@{}
+$mfaFailures=@{}
 $spray=@{}
 $office=@{}
 foreach($e in $events){
@@ -368,15 +371,24 @@ foreach($e in $events){
  $level=$ok ? 1 : 2
  if($s.sessionId -in $sessions){Flag $e $level 'Session matches a previous incident'}
  if($e.IP -in $original){Flag $e $level 'IP matches a previous incident'}
- elseif($e.IP -in $expanded){Flag $e 2 'Previously associated IP, possibly shared'}
+ elseif($e.IP -in $expanded){Flag $e 3 'Previously associated IP, possibly shared'}
  $risk=@(@($s.riskEventTypes_v2)+@($s.riskEventTypesV2) | Where-Object {$_ -and $_ -notin 'none','hidden','unknownFutureValue'})
  if($risk.Count -or $s.riskLevelDuringSignIn -in 'medium','high' -or $s.riskLevelAggregated -in 'medium','high' -or $s.riskState -in 'atRisk','confirmedCompromised'){
   Flag $e $level "Microsoft reported risk $($s.riskState) $($risk -join ', ')"
  }
- if($e.Code -in 50053,53003){Flag $e 2 "Microsoft blocked this attempt."}
- if($e.Code -eq 500121){Flag $e 2 'Check for an unexpected verification request.'}
+ # A client protocol alone cannot establish that a password was used.
+ $e.Legacy=$s.clientAppUsed -in 'IMAP','IMAP4','POP','POP3','SMTP','Authenticated SMTP','Exchange ActiveSync','Other clients' -or $s.authenticationProtocol -eq 'ropc'
+ if($ok -and $s.authenticationProtocol -eq 'ropc'){
+  Flag $e 2 'Password grant (ROPC) succeeded. Confirm that the application is authorized.'
+ }
+ if($e.Code -eq 500121){$e.MfaSignal=$true}
+ $details=(@($s.authenticationDetails.authenticationStepResultDetail)+@($s.status.additionalDetails)) -join ' '
+ if($details -match 'fraud reported|reported fraud|reported suspicious activity'){
+  $e.MfaSignal=$true
+  Flag $e 1 'The authentication log contains a fraud report. Contact the account owner immediately.'
+ }
  if(!$u){continue}
- if($ok -and $e.IP -and $spray[$e.IP]){
+ if($ok -and $e.IP -and $spray[$e.IP] -and $spray[$e.IP][$u] -ge $e.Time.AddMinutes(-$Minutes)){
   $recentUsers=@($spray[$e.IP].Values | Where-Object {$_ -ge $e.Time.AddMinutes(-$Minutes)})
   if($recentUsers.Count -ge $Threshold){Flag $e 1 'Sign-in from a network that tried multiple accounts'}
  }
@@ -393,6 +405,21 @@ foreach($e in $events){
  $q=$failures[$u]
  $cut=$e.Time.AddMinutes(-$Minutes)
  while($q.Count -and $q.Peek().Time -lt $cut){$null=$q.Dequeue()}
+ # Count separate failed MFA requests, not the number of logged steps.
+ if(!$mfaFailures[$u]){$mfaFailures[$u]=[Collections.Generic.Queue[object]]::new()}
+ $mq=$mfaFailures[$u]
+ while($mq.Count -and $mq.Peek().Time -lt $cut){$null=$mq.Dequeue()}
+ if($e.Code -eq 500121){
+  $mq.Enqueue($e)
+  if($mq.Count -eq $MfaThreshold){
+   Flag $e 1 "$MfaThreshold failed MFA requests in $Minutes minutes. Check for repeated unsolicited prompts. Failure does not prove rejection."
+  }
+ }
+ if($ok -and $mq.Count -ge $MfaThreshold){
+  $e.MfaSignal=$true
+  Flag $e 1 "Access succeeded after $($mq.Count) failed MFA requests. Verify the device and check for unexpected prompts."
+  $mq.Clear()
+ }
  if($e.Code -in 50126,50053,500121){
   $q.Enqueue($e)
   if($q.Count -eq $Threshold){Flag $e 2 "$Threshold password, lockout or MFA failures in $Minutes min"}
@@ -400,16 +427,28 @@ foreach($e in $events){
    if(!$spray[$e.IP]){$spray[$e.IP]=@{}}
    $users=$spray[$e.IP]
    foreach($key in @($users.Keys)){if($users[$key] -lt $cut){$users.Remove($key)}}
+   $already=$users.ContainsKey($u)
    $users[$u]=$e.Time
-   if($users.Count -ge $Threshold){Flag $e 2 "One network tried passwords across · $($users.Count) accounts in $Minutes min"}
+   if($users.Count -eq $Threshold -and !$already){Flag $e 2 "Possible password spraying. One IP tried $($users.Count) accounts in $Minutes minutes. Check for a shared gateway."}
   }
  }
  if($ok){
+  # Compare explicit device IDs, never display names or city estimates.
+  if($s.sessionId -and $s.deviceDetail.deviceId -and $s.location.countryOrRegion){
+   $sessionKey="$u|$($s.sessionId)"
+   $previous=$sessionDevices[$sessionKey]
+   if($previous -and ($e.Time-$previous.Time).TotalHours -le 1 -and
+      $previous.Source.deviceDetail.deviceId -ne $s.deviceDetail.deviceId -and
+      $previous.Source.location.countryOrRegion -ne $s.location.countryOrRegion){
+    Flag $e 1 "Same session on different device IDs and in different reported countries within one hour. Check for session reuse, travel or VPN activity. Earlier event $($previous.Source.id)."
+   }
+   $sessionDevices[$sessionKey]=$e
+  }
   if($q.Count -ge $Threshold){
    $sameDevice=$s.deviceDetail.deviceId -and $known["$u|$($s.deviceDetail.deviceId)"]
    $sameSource=$e.IP -and $known["$u|$($e.IP)"]
    $familiar=($sameDevice -or $sameSource) -and $coverage.baseline -like 'OK*'
-   $severity=if($familiar -or $e.Type -ne 'interactiveUser'){2}else{1}
+   $severity=if($e.Type -ne 'interactiveUser' -and $familiar){3}elseif($familiar -or $e.Type -ne 'interactiveUser'){2}else{1}
    Flag $e $severity "Sign-in succeeded after $($q.Count) failed attempts in $Minutes min. Confirm the retries with the employee."
    $q.Clear()
   }
@@ -475,7 +514,16 @@ $links=@(foreach($a in ($sends+$changes)){
   'Add-RecipientPermission' {'Permission to send as another mailbox'}
   default {if($a.Operation -match 'Rule'){"Mail rule activity ($($a.Operation))"}else{$a.Operation}}
  }
- [pscustomobject]@{Account=$a.Actor;LoginUTC=(Iso $match.Time);Reason=$match.Reasons -join ' / ';Evidence=$basis;Action=$action;Result=$a.Result;ActionUTC=(Iso $when);Mailbox=$a.Owner;ID=$a.Id}
+ [pscustomobject]@{Account=$a.Actor;LoginEvent=$match.Source.id;Session=$a.Session;Operation=$a.Operation;LoginUTC=(Iso $match.Time);Reason=$match.Reasons -join ' / ';Evidence=$basis;Action=$action;Result=$a.Result;ActionUTC=(Iso $when);Mailbox=$a.Owner;ID=$a.Id}
+})
+# Require successful send and rule operations in the same flagged session.
+$critical=@(foreach($bucket in ($links | Where-Object {
+ $_.LoginEvent -and $_.Evidence -eq 'Same account and session' -and $_.Result -in 'True','Success','Succeeded'
+} | Group-Object Account,Session)){
+ $operations=$bucket.Group.Operation
+ if(($operations -match '^Send') -and ($operations -match '^(New-InboxRule|Set-InboxRule|UpdateInboxRules|New-TransportRule|Set-TransportRule)$')){
+  ($bucket.Group | Sort-Object LoginUTC | Select-Object -First 1).LoginEvent
+ }
 })
 $alerts=@($events | Where-Object Priority -lt 3 | Sort-Object Priority,@{Expression='Time';Descending=$true})
 $high=@($alerts | Where-Object Priority -eq 1).Count
@@ -694,10 +742,25 @@ function AccessRows($items){
   $provider=if($info.Operator -and $info.ASN -eq $asn -and !$providers.ContainsKey($asn)){$info.Operator}else{ResolveOperator $asn}
   $shared=if($e.IP -and $staffIPs[$e.IP]){$staffIPs[$e.IP].Count}
   $network=if(!$asn -or $asn -eq '0'){'Unknown'}elseif($provider){"$provider (AS$asn)"}else{"AS$asn (operator unknown)"}
+  $parsed=$null
+  $family='Unknown'
+  if([ipaddress]::TryParse([string]$e.IP,[ref]$parsed)){
+   $family=if($parsed.IsIPv4MappedToIPv6 -or $parsed.AddressFamily -eq 'InterNetwork'){'IPv4'}else{'IPv6'}
+  }
+  # Network type requires explicit evidence. A carrier name or phone app is insufficient.
+  $category='Unclassified'
+  if($e.IP -and $config.networkTypes){
+   $configured=$config.networkTypes.PSObject.Properties[[string]$e.IP].Value
+   if($configured -in 'Mobile','VPN','Hosting','Office','Proxy'){$category=$configured}
+  }
+  if($info.Proxy -eq $true){$category='Proxy'}
   $place=(@($s.location.city,$s.location.state,$s.location.countryOrRegion) | Where-Object {$_}) -join ', '
   $what=if($e.Reasons.Count){($e.Reasons | Sort-Object {$_ -like 'IP absent*'}) -join ' / '}else{ExplainCode $e.Code}
   if($e.Reasons.Count -and $e.Result -ne 'Success'){$what+=" $(ExplainCode $e.Code)"}
-  [pscustomobject]@{Account=$e.User;Priority=$e.Priority;Admin=($e.User -in $admins);UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
+  [pscustomobject]@{Account=$e.User;Priority=$e.Priority;Critical=($s.id -in $critical)
+   Protocol=$family;Category=$category;MfaSignal=$e.MfaSignal;Legacy=$e.Legacy
+   Client=$s.clientAppUsed;Requirement=$s.authenticationRequirement;Policy=$s.conditionalAccessStatus
+   Admin=($e.User -in $admins);UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
    Location=($place ? $place : 'Unknown')
    'Location source'=($place ? 'Microsoft 365 (Entra ID)' : 'Unavailable in Entra ID')
    "Public location ($GeoProvider)"=$places[[string]$e.IP]
@@ -721,12 +784,12 @@ $staffLinks=@($links | Where-Object Account -NotIn $admins)
 $adminAlerts=@($alerts | Where-Object User -In $admins)
 $adminLinks=@($links | Where-Object Account -In $admins)
 $directory=@(ReadData Directory)
-$staffChanges=@($directory | Where-Object {$_.Actor -notin $admins -and $_.Activity -match 'consent|permission grant|role member|credential|authentication method|security info|policy'})
+$staffChanges=@($directory | Where-Object {$_.Actor -notin $admins -and $_.Activity -match 'consent|permission grant|role member|credential|authentication method|security info|policy|strong authentication|authentication information'})
 $staffRules=@($rules | Where-Object {$_.Scope -ne 'Internal' -and $_.Mailbox -notin $admins})
 $forward=@(ReadData Forwarding)
 $adminRules=@($rules | Where-Object {$_.Mailbox -in $admins -and $_.Scope -ne 'Internal'})
 $state=$partial ? 'INCOMPLETE DATA' : 'SEARCHES COMPLETED'
-$headline=if($priority.Count){'Verify successful sign-ins with staff now'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
+$headline=if($priority.Count){'Investigate high-priority staff activity'}elseif($partial){'Resolve missing data before drawing conclusions'}elseif(!$events.Count){'No sign-in data returned'}elseif($review.Count){'Review unusual activity with staff'}else{'No high-priority staff sign-ins detected'}
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
 $mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
 
@@ -769,7 +832,7 @@ $pending=Join-Path ([IO.Path]::GetDirectoryName($path)) "$([guid]::NewGuid()).tm
 [IO.File]::WriteAllText($pending,$html)
 if(!$IsWindows){[IO.File]::SetUnixFileMode($pending,[IO.UnixFileMode]'UserRead,UserWrite')}
 [IO.File]::Move($pending,$path,$replace)
-Save Summary ([ordered]@{Tenant=$tenant;Start=(Iso $start);End=(Iso $end);Coverage=$coverage;Status=$state;Threshold=$Threshold;Minutes=$Minutes;High=$high;Links=$links;Office=$patterns})
+Save Summary ([ordered]@{Tenant=$tenant;Start=(Iso $start);End=(Iso $end);Coverage=$coverage;Status=$state;Threshold=$Threshold;MfaThreshold=$MfaThreshold;Minutes=$Minutes;Critical=$critical.Count;High=($high-$critical.Count);Links=$links;Office=$patterns})
 $hashInputs=@(Get-ChildItem -LiteralPath $OutputFolder -File | ForEach-Object FullName)
 if($path -notin $hashInputs){$hashInputs+=$path}
 Get-FileHash -LiteralPath $hashInputs | ForEach-Object {"$($_.Hash)  $([IO.Path]::GetFileName($_.Path))"} | Set-Content -LiteralPath (Join-Path $OutputFolder SHA256.txt)
