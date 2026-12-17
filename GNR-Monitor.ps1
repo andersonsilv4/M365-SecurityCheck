@@ -8,6 +8,7 @@ param(
  [ValidateRange(1,120)][int]$Minutes=15,
  [string[]]$OfficeUPN,
  [switch]$FullExchange,
+ [switch]$OfflineAsn,
  [ValidateSet('All','Graph','Exchange')][string]$Stage='All'
 )
 $ErrorActionPreference='Stop'
@@ -462,21 +463,52 @@ function ExplainCode($code){
  }
 }
 # Network operators change. Local labels avoid sending staff IPs to lookup services.
-$providers=@{'852'='TELUS';'5769'='Videotron';'812'='Rogers';'577'='Bell Canada';'6327'='Shaw';'855'='Bell Aliant'}
+$providers=@{'7992'='Cogeco Connexion Inc.';'852'='TELUS';'5769'='Videotron';'812'='Rogers';'577'='Bell Canada';'6327'='Shaw';'855'='Bell Aliant'}
 foreach($property in $config.providers.PSObject.Properties){
  if($property.Name){$providers[$property.Name]=$property.Value}
+}
+# Look up only public AS numbers. Never send sign-in data or Graph credentials.
+$lookupBudget=[Diagnostics.Stopwatch]::StartNew()
+function ResolveOperator([string]$number){
+ $label=$null
+ if($number -notmatch '^[1-9][0-9]{0,9}$' -or [long]$number -ge 4294967295){return}
+ if($providers.ContainsKey($number)){return $providers[$number]}
+ $providers[$number]=$null
+ if($OfflineAsn -or $lookupBudget.Elapsed.TotalSeconds -gt 30){return}
+ $request=@{TimeoutSec=4;MaximumRedirection=0;ErrorAction='Stop'}
+ try{
+  $response=Invoke-RestMethod @request -Uri "https://stat.ripe.net/data/as-overview/data.json?resource=AS$number"
+  if($response.data.resource -in @("AS$number",$number)){$label=$response.data.holder}
+ }catch{}
+ if(!$label){
+  try{
+   $info=Invoke-RestMethod @request -Uri "https://raw.githubusercontent.com/ipverse/asn-ip/master/as/$number/aggregated.json"
+   if([string]$info.asn -eq $number){$label=$info.metadata.description}
+  }catch{}
+ }
+ if($label -is [string] -and $label.Length -le 160 -and $label.Trim()){
+  $providers[$number]=$label.Trim()
+  return $providers[$number]
+ }
+}
+$staffIPs=@{}
+foreach($entry in $events){
+ if($entry.Result -ne 'Success' -or !$entry.IP -or !$entry.User -or $entry.User -in $admins){continue}
+ if(!$staffIPs[$entry.IP]){$staffIPs[$entry.IP]=@{}}
+ $staffIPs[$entry.IP][$entry.User]=$true
 }
 function AccessRows($items){
  foreach($e in $items){
   $s=$e.Source
   $asn=[string]$s.autonomousSystemNumber
-  $provider=$providers[$asn]
+  $provider=ResolveOperator $asn
+  $shared=if($e.IP -and $staffIPs[$e.IP]){$staffIPs[$e.IP].Count}
   $network=if(!$asn -or $asn -eq '0'){'Unknown'}elseif($provider){"$provider (AS$asn)"}else{"AS$asn (operator unknown)"}
   $place=(@($s.location.city,$s.location.state,$s.location.countryOrRegion) | Where-Object {$_}) -join ', '
   $what=if($e.Reasons.Count){$e.Reasons -join ' / '}else{ExplainCode $e.Code}
   if($e.Reasons.Count -and $e.Result -ne 'Success'){$what+=" $(ExplainCode $e.Code)"}
   [pscustomobject]@{Account=$e.User;UTC=(Iso $e.Time);Outcome=$e.Result;Explanation=$what;Application=$e.App
-   Location=($place ? $place : 'Unknown');Network=$network;IP=$e.IP;Device=$s.deviceDetail.displayName
+   Location=($place ? $place : 'Unknown');Network=$network;IP=$e.IP;'Staff accounts on IP'=$shared;Device=$s.deviceDetail.displayName
    Method=($e.Type -eq 'interactiveUser' ? 'Interactive' : 'Background');Code=$e.Code;Event=$s.id}
  }
 }
@@ -504,7 +536,7 @@ $headline=if($priority.Count){'Verify successful sign-ins with staff now'}elseif
 $missing=($coverage.Keys | Where-Object {$coverage[$_] -notlike 'OK*'}) -join ', '
 $warning=if($partial){"<article>Missing or incomplete sources · $(EncodeHtml $missing). Check permissions and retry. Results below may be incomplete. If MailAudit failed, check Purview audit roles and the AuditLogsQuery-Exchange.Read.All permission or use -FullExchange.</article>"}
 $mode=if($FullExchange -and $coverage.Rules -like 'OK*' -and $coverage.Mailboxes -like 'OK*'){"$internal internal rules counted. Current mailbox settings checked where available."}elseif($FullExchange){'Current mailbox settings could not be fully verified.'}else{'Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.'}
-$networkEvents=@($events | Where-Object {$_.User -notin $admins -and $_.Result -eq 'Success'} | Group-Object User,IP | ForEach-Object {$_.Group[-1]})
+$networkEvents=@($events | Where-Object {$_.User -notin $admins -and $_.Result -eq 'Success'} | Group-Object User,IP | ForEach-Object {$_.Group[-1]} | Sort-Object User,Time)
 $html=@"
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -527,7 +559,7 @@ $(if($FullExchange){
  if($forward.Count){Table 'Mailbox forwarding to check' ($forward | Where-Object Mailbox -NotIn $admins)}
 })
 $(if($officeRows.Count){"<h2>Office sign-in help</h2><p>One prompt can trigger several automatic retries. These are requests recorded by Microsoft. They cannot establish how often someone typed a password, which Office program asked, or whether activation failed.</p>";Table 'Repeated requests' $officeRows})
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>City estimates come from Microsoft. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
+<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. City estimates come from Microsoft. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p>$(Table 'Network history' (AccessRows $networkEvents))</details>
 <details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p>$(Table 'Changes to verify' $staffChanges)</details>
 <details><summary>Administrators · $($adminAlerts.Count) sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
 $(Table 'Administrator sign-ins' (AccessRows $adminAlerts))

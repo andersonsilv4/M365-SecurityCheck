@@ -10,19 +10,19 @@ td:nth-child(4){min-width:230px}article:first-child{border-color:#247c89}article
 <section><article><strong>1</strong>Staff sign-ins to verify</article><article><strong>1</strong>Other staff events to review</article><article><strong>1</strong>Follow-up actions</article></section>
 <p>Check the time, app and device with the employee through a trusted channel. If they deny access, escalate to security and preserve the event IDs. These signals alone cannot establish who signed in.</p>
 <h2>Successful sign-ins to verify <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>TELUS (AS852)</td><td>192.0.2.6</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
+<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.6</td><td>1</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
 </table></div>
 <p>Check the message trace and audit ID. A shared session strengthens the link. Timing alone cannot identify the sender or prove delivery.</p> <h2>Actions within two hours of a high-priority sign-in <small>1</small></h2><div class="scroll"><table>
 <colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
 <tr><th>Account</th><th>LoginUTC</th><th>Reason</th><th>Evidence</th><th>Action</th><th>Result</th><th>ActionUTC</th><th>Mailbox</th><th>ID</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Same account and session</td><td>Mailbox send operation</td><td>Succeeded</td><td>2026-05-01T10:08:00Z</td><td></td><td>mail</td></tr>
+<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Same account and session</td><td>Mailbox send operation</td><td>Succeeded</td><td>2026-05-01T10:08:00Z</td><td></td><td>mail</td></tr>
 </table></div>
 <h2>Other staff events &#183; check the outcome before escalating <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:05:00Z</td><td>Failed</td><td>5 password, lockout or MFA failures in 15 min The username or password was rejected. Check for a saved old password.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>TELUS (AS852)</td><td>192.0.2.5</td><td></td><td>Interactive</td><td>50126</td><td>demo-5</td></tr>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
+<tr><td>ana@example.org</td><td>2026-05-01T10:05:00Z</td><td>Failed</td><td>5 password, lockout or MFA failures in 15 min The username or password was rejected. Check for a saved old password.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.5</td><td></td><td></td><td>Interactive</td><td>50126</td><td>demo-5</td></tr>
 </table></div>
 <h2>Mail protection</h2><p>Exchange audit history only. Run with -FullExchange to inspect current forwarding and inbox rules.</p>
 
@@ -31,10 +31,10 @@ td:nth-child(4){min-width:230px}article:first-child{border-color:#247c89}article
 <tr><th>Account</th><th>Application</th><th>Activity</th><th>Observation</th><th>Explanation</th><th>FollowUp</th></tr>
 <tr><td>ana@example.org</td><td>Microsoft Office</td><td>Interactive</td><td>5 unsuccessful requests or challenges in 15 min ending 2026-05-01T10:05:00Z</td><td>50126 &#183; The username or password was rejected. Check for a saved old password.</td><td>Access succeeded at 2026-05-01T10:06:00Z. Ask if prompts continued.</td></tr>
 </table></div>
-<details><summary>Staff networks · latest successful access per account and IP</summary><p>City estimates come from Microsoft. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p><h2>Network history <small>1</small></h2><div class="scroll"><table>
-<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
-<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
-<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>TELUS (AS852)</td><td>192.0.2.6</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
+<details><summary>Staff networks · latest successful access per account and IP</summary><p>Only the latest success per account and IP is shown, ordered by account and UTC. Background activity can occur without typing a password. A shared IP can indicate an office gateway or a carrier. City estimates come from Microsoft. Mobile networks, corporate gateways and VPNs can appear far away. Network names are estimates based on the routing network number. A new IP alone does not trigger an alert.</p><h2>Network history <small>1</small></h2><div class="scroll"><table>
+<colgroup><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/><col/></colgroup>
+<tr><th>Account</th><th>UTC</th><th>Outcome</th><th>Explanation</th><th>Application</th><th>Location</th><th>Network</th><th>IP</th><th>Staff accounts on IP</th><th>Device</th><th>Method</th><th>Code</th><th>Event</th></tr>
+<tr><td>ana@example.org</td><td>2026-05-01T10:06:00Z</td><td>Success</td><td>New IP only. Network changes are common. / Sign-in succeeded after 5 failed attempts in 15 min. Confirm the retries with the employee.</td><td>Microsoft Office</td><td>Sample City, CA</td><td>Cogeco Connexion Inc. (AS7992)</td><td>192.0.2.6</td><td>1</td><td></td><td>Interactive</td><td>0</td><td>demo-6</td></tr>
 </table></div></details>
 <details><summary>Directory changes · staff and applications</summary><p>Confirm permission grants and changes to authentication methods against approved requests.</p><h2>Changes to verify <small>0</small></h2><p>No matching records in the available data.</p></details>
 <details><summary>Administrators · 0 sign-in signals</summary><p>Routine administrator operations are omitted. Review unexpected account access or permission changes.</p>
@@ -49,7 +49,7 @@ td:nth-child(4){min-width:230px}article:first-child{border-color:#247c89}article
 <tr><th>Source</th><th>Status</th></tr>
 <tr><td>interactiveUser</td><td>OK &#183; 6</td></tr>
 <tr><td>nonInteractiveUser</td><td>OK &#183; 0</td></tr>
-<tr><td>baseline</td><td>OK &#183; 0</td></tr>
+<tr><td>baseline</td><td>OK &#183; 1</td></tr>
 <tr><td>Directory</td><td>OK &#183; 0</td></tr>
 <tr><td>MailAudit</td><td>OK &#183; 1</td></tr>
 </table></div></details>
